@@ -40,10 +40,11 @@ class _DialogoEditarIpState extends State<_DialogoEditarIp> {
       content: TextField(
         controller: _ip,
         autofocus: true,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        keyboardType: TextInputType.url,
+        autocorrect: false,
         decoration: const InputDecoration(
-          labelText: 'Dirección IP',
-          helperText: 'Por defecto 192.168.4.1',
+          labelText: 'Dirección IP o host:puerto',
+          helperText: 'Ej. 192.168.4.1 o 192.168.1.50:8080',
         ),
         onSubmitted: (_) => _guardar(),
       ),

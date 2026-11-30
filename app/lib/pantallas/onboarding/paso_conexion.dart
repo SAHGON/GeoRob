@@ -239,10 +239,11 @@ class _PasoConexionState extends State<PasoConexion> {
             const SizedBox(height: 12),
             TextField(
               controller: widget.controladorIp,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: TextInputType.url,
+              autocorrect: false,
               decoration: const InputDecoration(
                 labelText: 'Dirección del carro',
-                helperText: 'Normalmente 192.168.4.1',
+                helperText: 'Ej. 192.168.4.1 o IP:8080',
                 prefixIcon: Icon(Icons.router_rounded),
               ),
               onSubmitted: (_) => _probar(),

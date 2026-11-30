@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:carrito_humedad/app.dart';
+import 'package:carrito_humedad/logica/exportar_csv.dart';
 import 'package:carrito_humedad/servicios/ajustes.dart';
 import 'package:carrito_humedad/servicios/cliente_backend.dart';
 import 'package:carrito_humedad/servicios/cliente_carro.dart';
@@ -135,5 +136,35 @@ void main() {
     await t.pumpAndSettle();
     expect(enviosLecturas, greaterThan(0));
     expect(find.textContaining('Sincronizado:'), findsOneWidget);
+
+    // Exportar CSV desde Historial
+    await t.tap(find.byTooltip('Exportar CSV').first);
+    await t.pumpAndSettle();
+    expect(find.text('CSV · Recorrido demo'), findsOneWidget);
+    expect(find.text('Copiar CSV'), findsOneWidget);
+    await t.tap(find.text('Cerrar'));
+    await t.pumpAndSettle();
+  });
+
+  test('exportarRecorridoACsv genera encabezados y filas con riesgo', () {
+    final r = RecorridoLocal.nuevo(nombre: 'Test').copiar(
+      lecturas: const [
+        LecturaGuardada(
+          idLocal: 1,
+          tsCarro: 1000,
+          fecha: '2026-11-30T00:00:00.000Z',
+          x: 25,
+          y: 50,
+          humedad: 80,
+          temp: 22,
+        ),
+      ],
+    );
+    final csv = exportarRecorridoACsv(r);
+    expect(
+      csv,
+      contains('id_local,fecha,x_cm,y_cm,humedad_pct,temp_c,nivel_riesgo,probabilidad_plaga'),
+    );
+    expect(csv, contains('1,2026-11-30T00:00:00.000Z,25.0,50.0,80.0,22.0,ALTO,'));
   });
 }

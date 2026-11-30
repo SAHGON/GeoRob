@@ -221,4 +221,52 @@ void main() {
     expect(configEnviada, {'vel': 55, 'distStop': 18, 'tramoMs': 3000});
     expect(find.text('Parámetros aplicados al carro.'), findsOneWidget);
   });
+
+  testWidgets('Plagas permite filtrar celdas por riesgo y saltar al mapa', (t) async {
+    await abrirHome(t);
+    await tocar(t, find.text('Modo demo'));
+    await tocar(t, find.descendant(of: find.byType(NavigationBar), matching: find.text('Plagas')));
+
+    // Tocar el contador de riesgo Alto y luego el primer chip de celda
+    await tocar(t, find.text('Alto'));
+    expect(find.text('Toca una celda para verla en el mapa:'), findsOneWidget);
+    await tocar(t, find.byType(ActionChip).first);
+
+    // Regresa automáticamente al Mapa con la celda seleccionada
+    expect(find.text('Mapa de la zona'), findsOneWidget);
+    expect(find.text('Ver todo'), findsOneWidget);
+  });
+
+  testWidgets('Control muestra alerta destacada cuando hay obstáculo cercano', (t) async {
+    ClienteCarro mock(String ip) => ClienteCarro(
+      ip: ip,
+      cliente: MockClient((req) async {
+        if (req.url.path == '/state') {
+          return http.Response(
+            jsonEncode({
+              'ts': 1000,
+              'boot_id': 'b-obs',
+              'modo': 'parado',
+              'pos': {'x': 10, 'y': 10},
+              'rumbo': 0,
+              'humedad': 55,
+              'temp': 22,
+              'distancia': 14,
+              'obstaculo': true,
+            }),
+            200,
+          );
+        }
+        if (req.url.path == '/readings') return http.Response('[]', 200);
+        return http.Response('{}', 404);
+      }),
+    );
+
+    await abrirHome(t, fabricaCliente: mock);
+    await tocar(t, find.text('Conectar carro'));
+    await tocar(t, find.descendant(of: find.byType(NavigationBar), matching: find.text('Control')));
+    expect(find.textContaining('¡Obstáculo cercano (14 cm)!'), findsOneWidget);
+
+    await tocar(t, find.text('Desconectar'));
+  });
 }

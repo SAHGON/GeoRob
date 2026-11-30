@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Cuadrícula sutil de mapa de cultivo -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#33FFFFFF"
+        android:strokeWidth="1.5"
+        android:pathData="M30,36 L78,36 M30,54 L78,54 M30,72 L78,72 M36,30 L36,78 M54,30 L54,78 M72,30 L72,78" />
+    <!-- Círculo central -->
+    <path
+        android:fillColor="#26FFFFFF"
+        android:strokeColor="#66FFFFFF"
+        android:strokeWidth="1.5"
+        android:pathData="M54,28 A26,26 0 1,0 54,80 A26,26 0 1,0 54,28 Z" />
+    <!-- Hoja / gota estilizada ROMEX -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,34 C43,43 39,52 39,59 C39,67.3 45.7,74 54,74 C62.3,74 69,67.3 69,59 C69,52 65,43 54,34 Z" />
+    <!-- Nervadura interior verde -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#1B5E20"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:pathData="M54,46 L54,68 M54,57 L47,52 M54,61 L61,56" />
+</vector>

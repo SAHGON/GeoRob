@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../logica/exportar_csv.dart';
 import '../logica/mapa_zona.dart';
 import '../logica/riesgo_plaga.dart';
 import '../servicios/ajustes.dart';
@@ -196,6 +198,41 @@ class _InicioPantallaState extends State<InicioPantalla> {
       }
     });
     _repoRecorridos.guardar(_recorridos);
+  }
+
+  Future<void> _exportarCsv(RecorridoLocal recorrido) async {
+    final csv = exportarRecorridoACsv(recorrido);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('CSV · ${recorrido.nombre}'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: SelectableText(
+              csv,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cerrar')),
+          FilledButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: csv));
+              if (!ctx.mounted) return;
+              Navigator.pop(ctx);
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('CSV copiado al portapapeles')),
+              );
+            },
+            icon: const Icon(Icons.copy_rounded, size: 18),
+            label: const Text('Copiar CSV'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -440,6 +477,8 @@ class _InicioPantallaState extends State<InicioPantalla> {
             celdaSeleccionada: _celdaSeleccionada,
             posicionCarroCm: _estado != null ? (_estado!.x, _estado!.y) : null,
             rumboCarro: _estado?.rumbo ?? 0,
+            trayectoriaCm: _lecturasActivas.map((l) => (l.x, l.y)).toList(),
+            alNuevoRecorrido: _iniciarNuevoRecorrido,
             alCambiarCapa: (c) => setState(() => _capa = c),
             alTocarCelda: (col, fila) => setState(() {
               if (_celdaSeleccionada == (col, fila)) {
@@ -462,7 +501,14 @@ class _InicioPantallaState extends State<InicioPantalla> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _ResumenRiesgosZona(mapa: mapa),
+          _ResumenRiesgosZona(
+            mapa: mapa,
+            alElegirCelda: (col, fila) => setState(() {
+              _celdaSeleccionada = (col, fila);
+              _capa = CapaMapa.riesgo;
+              _pestana = 0;
+            }),
+          ),
           const SizedBox(height: 12),
           _tarjetaRiesgoActual(mapa),
           const SizedBox(height: 12),
@@ -493,22 +539,16 @@ class _InicioPantallaState extends State<InicioPantalla> {
           ControlesCarro(
             habilitado: activo,
             modoActual: _estado?.modo ?? 'parado',
+            obstaculoDetectado: _estado?.obstaculo ?? false,
+            distanciaCm: _estado?.distancia,
+            zona: widget.ajustes.zona,
+            posicionCarroCm: _estado != null ? (_estado!.x, _estado!.y) : null,
+            rumboCarro: _estado?.rumbo ?? 0,
+            trayectoriaCm: _lecturasActivas.map((l) => (l.x, l.y)).toList(),
+            esSimulado: _modoDemo,
             alCambiarModo: _cambiarModo,
             alEnviarComando: _enviarComando,
           ),
-          if (_estado != null) ...[
-            const SizedBox(height: 12),
-            Card(
-              color: Theme.of(context).colorScheme.surfaceContainerLow,
-              child: ListTile(
-                leading: const Icon(Icons.my_location_rounded),
-                title: const Text('Posición estimada'),
-                subtitle: Text(
-                  'X: ${_estado!.x.round()} cm · Y: ${_estado!.y.round()} cm · Rumbo: ${_estado!.rumbo}°',
-                ),
-              ),
-            ),
-          ],
         ],
       ),
     );
@@ -656,10 +696,20 @@ class _InicioPantallaState extends State<InicioPantalla> {
                     '${r.lecturas.length} lecturas · '
                     '${r.necesitaSincronizar ? '${r.pendientes} pendientes' : 'Sincronizado'}',
                   ),
-                  trailing: IconButton(
-                    tooltip: 'Eliminar recorrido',
-                    onPressed: () => _eliminarRecorrido(r.uuid),
-                    icon: const Icon(Icons.delete_outline_rounded),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: 'Exportar CSV',
+                        onPressed: r.lecturas.isEmpty ? null : () => _exportarCsv(r),
+                        icon: const Icon(Icons.download_rounded),
+                      ),
+                      IconButton(
+                        tooltip: 'Eliminar recorrido',
+                        onPressed: () => _eliminarRecorrido(r.uuid),
+                        icon: const Icon(Icons.delete_outline_rounded),
+                      ),
+                    ],
                   ),
                   onTap: () => setState(() {
                     _recorridoActivoUuid = r.uuid;
@@ -882,35 +932,37 @@ class _InicioPantallaState extends State<InicioPantalla> {
   }
 }
 
-class _ResumenRiesgosZona extends StatelessWidget {
-  const _ResumenRiesgosZona({required this.mapa});
+class _ResumenRiesgosZona extends StatefulWidget {
+  const _ResumenRiesgosZona({required this.mapa, required this.alElegirCelda});
 
   final MapaZona mapa;
+  final void Function(int col, int fila) alElegirCelda;
+
+  @override
+  State<_ResumenRiesgosZona> createState() => _ResumenRiesgosZonaState();
+}
+
+class _ResumenRiesgosZonaState extends State<_ResumenRiesgosZona> {
+  NivelRiesgo? _filtro;
 
   @override
   Widget build(BuildContext context) {
-    var bajo = 0;
-    var moderado = 0;
-    var alto = 0;
-    var critico = 0;
-    for (final fila in mapa.celdas) {
+    final grupos = <NivelRiesgo, List<CeldaMapa>>{
+      NivelRiesgo.bajo: [],
+      NivelRiesgo.moderado: [],
+      NivelRiesgo.alto: [],
+      NivelRiesgo.critico: [],
+    };
+    for (final fila in widget.mapa.celdas) {
       for (final c in fila) {
-        switch (c.riesgo?.nivelRiesgo) {
-          case NivelRiesgo.bajo:
-            bajo++;
-          case NivelRiesgo.moderado:
-            moderado++;
-          case NivelRiesgo.alto:
-            alto++;
-          case NivelRiesgo.critico:
-            critico++;
-          case null:
-            break;
-        }
+        final n = c.riesgo?.nivelRiesgo;
+        if (n != null) grupos[n]!.add(c);
       }
     }
+    final seleccionadas = _filtro != null ? grupos[_filtro]! : const <CeldaMapa>[];
     final tema = Theme.of(context);
     final esquema = tema.colorScheme;
+
     return Card(
       color: esquema.surfaceContainerLow,
       child: Padding(
@@ -922,57 +974,169 @@ class _ResumenRiesgosZona extends StatelessWidget {
               'Distribución de celdas por riesgo',
               style: tema.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
+            if (grupos.values.any((l) => l.isNotEmpty)) ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: SizedBox(
+                  height: 8,
+                  child: Row(
+                    children: [
+                      if (grupos[NivelRiesgo.bajo]!.isNotEmpty)
+                        Expanded(
+                          flex: grupos[NivelRiesgo.bajo]!.length,
+                          child: const ColoredBox(color: Color(0xFF2E7D32)),
+                        ),
+                      if (grupos[NivelRiesgo.moderado]!.isNotEmpty)
+                        Expanded(
+                          flex: grupos[NivelRiesgo.moderado]!.length,
+                          child: const ColoredBox(color: Color(0xFFF57F17)),
+                        ),
+                      if (grupos[NivelRiesgo.alto]!.isNotEmpty)
+                        Expanded(
+                          flex: grupos[NivelRiesgo.alto]!.length,
+                          child: const ColoredBox(color: Color(0xFFE65100)),
+                        ),
+                      if (grupos[NivelRiesgo.critico]!.isNotEmpty)
+                        Expanded(
+                          flex: grupos[NivelRiesgo.critico]!.length,
+                          child: const ColoredBox(color: Color(0xFFC62828)),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             Row(
               children: [
-                Expanded(child: _ContadorRiesgo('Bajo', bajo, const Color(0xFF2E7D32))),
+                Expanded(
+                  child: _ContadorRiesgo(
+                    etiqueta: 'Bajo',
+                    cantidad: grupos[NivelRiesgo.bajo]!.length,
+                    color: const Color(0xFF2E7D32),
+                    seleccionado: _filtro == NivelRiesgo.bajo,
+                    alTocar: () => _alternar(NivelRiesgo.bajo),
+                  ),
+                ),
                 const SizedBox(width: 8),
-                Expanded(child: _ContadorRiesgo('Moderado', moderado, const Color(0xFFF57F17))),
+                Expanded(
+                  child: _ContadorRiesgo(
+                    etiqueta: 'Moderado',
+                    cantidad: grupos[NivelRiesgo.moderado]!.length,
+                    color: const Color(0xFFF57F17),
+                    seleccionado: _filtro == NivelRiesgo.moderado,
+                    alTocar: () => _alternar(NivelRiesgo.moderado),
+                  ),
+                ),
                 const SizedBox(width: 8),
-                Expanded(child: _ContadorRiesgo('Alto', alto, const Color(0xFFE65100))),
+                Expanded(
+                  child: _ContadorRiesgo(
+                    etiqueta: 'Alto',
+                    cantidad: grupos[NivelRiesgo.alto]!.length,
+                    color: const Color(0xFFE65100),
+                    seleccionado: _filtro == NivelRiesgo.alto,
+                    alTocar: () => _alternar(NivelRiesgo.alto),
+                  ),
+                ),
                 const SizedBox(width: 8),
-                Expanded(child: _ContadorRiesgo('Crítico', critico, const Color(0xFFC62828))),
+                Expanded(
+                  child: _ContadorRiesgo(
+                    etiqueta: 'Crítico',
+                    cantidad: grupos[NivelRiesgo.critico]!.length,
+                    color: const Color(0xFFC62828),
+                    seleccionado: _filtro == NivelRiesgo.critico,
+                    alTocar: () => _alternar(NivelRiesgo.critico),
+                  ),
+                ),
               ],
             ),
+            if (seleccionadas.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Toca una celda para verla en el mapa:',
+                style: tema.textTheme.labelSmall?.copyWith(color: esquema.onSurfaceVariant),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final c in seleccionadas.take(12))
+                    ActionChip(
+                      label: Text(
+                        'Celda (${c.columna + 1}, ${c.fila + 1}) · ${c.riesgo!.probabilidadGeneral}%',
+                      ),
+                      onPressed: () => widget.alElegirCelda(c.columna, c.fila),
+                    ),
+                ],
+              ),
+            ],
           ],
         ),
       ),
     );
   }
+
+  void _alternar(NivelRiesgo n) {
+    setState(() => _filtro = _filtro == n ? null : n);
+  }
 }
 
 class _ContadorRiesgo extends StatelessWidget {
-  const _ContadorRiesgo(this.etiqueta, this.cantidad, this.color);
+  const _ContadorRiesgo({
+    required this.etiqueta,
+    required this.cantidad,
+    required this.color,
+    required this.seleccionado,
+    required this.alTocar,
+  });
 
   final String etiqueta;
   final int cantidad;
   final Color color;
+  final bool seleccionado;
+  final VoidCallback alTocar;
 
   @override
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
+    return Material(
+      color: color.withValues(alpha: seleccionado ? 0.24 : 0.12),
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
         borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        children: [
-          Text(
-            '$cantidad',
-            style: tema.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w800,
-              color: color,
+        onTap: cantidad > 0 ? alTocar : null,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: seleccionado ? color : Colors.transparent,
+              width: 1.5,
             ),
           ),
-          const SizedBox(height: 2),
-          Text(
-            etiqueta,
-            style: tema.textTheme.labelSmall?.copyWith(color: color, fontWeight: FontWeight.w600),
-            overflow: TextOverflow.ellipsis,
+          child: Column(
+            children: [
+              Text(
+                '$cantidad',
+                style: tema.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: color,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                etiqueta,
+                style: tema.textTheme.labelSmall?.copyWith(
+                  color: color,
+                  fontWeight: FontWeight.w600,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -986,43 +1150,77 @@ class _GuiaReglasPlagas extends StatelessWidget {
     final tema = Theme.of(context);
     final esquema = tema.colorScheme;
     const filas = [
-      ('Cálido y seco', '≥ 25 °C · HR < 55 %', 'Araña roja, mosca blanca, trips'),
-      ('Templado y húmedo', '18–25 °C · HR ≥ 65 %', 'Mildiu, oídio, botrytis, roya'),
-      ('Cálido y húmedo', '> 25 °C · HR ≥ 65 %', 'Riesgo mixto: hongos e insectos'),
-      ('Frío y húmedo', '< 18 °C · HR ≥ 65 %', 'Babosas, pudrición de raíz'),
-      ('Óptimo', '18–25 °C · HR 45–64 %', 'Riesgo mínimo'),
+      ('Cálido y seco', '≥ 25 °C · HR < 55 %', 'Araña roja, mosca blanca, trips', Color(0xFFE65100)),
+      ('Templado y húmedo', '18–25 °C · HR ≥ 65 %', 'Mildiu, oídio, botrytis, roya', Color(0xFF1976D2)),
+      ('Cálido y húmedo', '> 25 °C · HR ≥ 65 %', 'Riesgo mixto: hongos e insectos', Color(0xFFC62828)),
+      ('Frío y húmedo', '< 18 °C · HR ≥ 65 %', 'Babosas, pudrición de raíz', Color(0xFF5E35B1)),
+      ('Óptimo', '18–25 °C · HR 45–64 %', 'Riesgo mínimo', Color(0xFF2E7D32)),
     ];
     return Card(
       color: esquema.surfaceContainerLow,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Referencia climática',
-              style: tema.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 10),
-            for (final (cond, rango, plagas) in filas)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '$cond ($rango)',
-                      style: tema.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                    Text(
-                      plagas,
-                      style: tema.textTheme.bodySmall?.copyWith(color: esquema.onSurfaceVariant),
-                    ),
-                  ],
-                ),
-              ),
-          ],
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        leading: Icon(Icons.menu_book_rounded, color: esquema.primary),
+        title: Text(
+          'Referencia climática',
+          style: tema.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
         ),
+        subtitle: Text(
+          'Rangos de temperatura y humedad usados por ROMEX',
+          style: tema.textTheme.bodySmall?.copyWith(color: esquema.onSurfaceVariant),
+        ),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+        children: [
+          for (final (cond, rango, plagas, color) in filas)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 10,
+                    height: 10,
+                    margin: const EdgeInsets.only(top: 5),
+                    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              cond,
+                              style: tema.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: esquema.surfaceContainerHighest,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(rango, style: tema.textTheme.labelSmall),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          plagas,
+                          style: tema.textTheme.bodySmall?.copyWith(
+                            color: esquema.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }

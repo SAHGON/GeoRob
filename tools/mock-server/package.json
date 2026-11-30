@@ -1,0 +1,11 @@
+{
+  "name": "romex-mock-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Servidor HTTP simulado del carro ESP32 (ROMEX / CarritoHumedad) según el contrato de Claude.md",
+  "scripts": {
+    "start": "node src/index.ts",
+    "test": "node --test src/servidor.test.ts"
+  }
+}

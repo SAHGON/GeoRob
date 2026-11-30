@@ -16,6 +16,8 @@ enum CapaMapa {
 }
 
 /// Mapa interactivo de cuadrícula con capas de humedad, temperatura y riesgo de plaga.
+/// Incluye transiciones suaves de color, zoom/paneo fluido, trayectoria sin cruces
+/// y marcador animado del robot en su posición exacta.
 class MapaCalorZona extends StatelessWidget {
   const MapaCalorZona({
     super.key,
@@ -26,6 +28,8 @@ class MapaCalorZona extends StatelessWidget {
     this.celdaSeleccionada,
     this.posicionCarroCm,
     this.rumboCarro = 0,
+    this.trayectoriaCm = const [],
+    this.alNuevoRecorrido,
   });
 
   final MapaZona mapa;
@@ -35,6 +39,8 @@ class MapaCalorZona extends StatelessWidget {
   final (int col, int fila)? celdaSeleccionada;
   final (double x, double y)? posicionCarroCm;
   final int rumboCarro;
+  final List<(double x, double y)> trayectoriaCm;
+  final VoidCallback? alNuevoRecorrido;
 
   @override
   Widget build(BuildContext context) {
@@ -42,10 +48,9 @@ class MapaCalorZona extends StatelessWidget {
     final esquema = tema.colorScheme;
     final zona = mapa.zona;
     final proporcion = (zona.anchoM / zona.largoM).clamp(0.45, 2.4);
-    final carroCelda = posicionCarroCm != null
-        ? MapaZona.posicionACelda(zona, posicionCarroCm!.$1, posicionCarroCm!.$2)
-        : null;
     final mostrarTextoEnCelda = zona.columnas <= 10 && zona.filas <= 8;
+    final anchoCm = zona.anchoM * 100;
+    final largoCm = zona.largoM * 100;
 
     return Card(
       color: esquema.surfaceContainerLow,
@@ -72,6 +77,13 @@ class MapaCalorZona extends StatelessWidget {
                     fontWeight: FontWeight.w700,
                   ),
                 ),
+                if (alNuevoRecorrido != null)
+                  IconButton(
+                    tooltip: 'Nuevo recorrido',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: alNuevoRecorrido,
+                    icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
+                  ),
               ],
             ),
             const SizedBox(height: 12),
@@ -95,37 +107,81 @@ class MapaCalorZona extends StatelessWidget {
                 child: AspectRatio(
                   aspectRatio: proporcion,
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(14),
                     child: Container(
                       decoration: BoxDecoration(
                         border: Border.all(color: esquema.outlineVariant),
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(14),
                       ),
-                      child: Column(
-                        children: [
-                          for (var f = 0; f < zona.filas; f++)
-                            Expanded(
-                              child: Row(
-                                children: [
-                                  for (var c = 0; c < zona.columnas; c++)
-                                    Expanded(
-                                      child: _CeldaWidget(
-                                        celda: mapa.celda(c, f),
-                                        capa: capa,
-                                        seleccionada:
-                                            celdaSeleccionada?.$1 == c &&
-                                            celdaSeleccionada?.$2 == f,
-                                        tieneCarro:
-                                            carroCelda?.$1 == c && carroCelda?.$2 == f,
-                                        rumboCarro: rumboCarro,
-                                        mostrarTexto: mostrarTextoEnCelda,
-                                        alTocar: () => alTocarCelda(c, f),
+                      child: InteractiveViewer(
+                        minScale: 1.0,
+                        maxScale: 3.0,
+                        boundaryMargin: const EdgeInsets.all(12),
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final w = constraints.maxWidth;
+                            final h = constraints.maxHeight;
+                            final posNorm = posicionCarroCm != null && anchoCm > 0 && largoCm > 0
+                                ? Offset(
+                                    (posicionCarroCm!.$1 / anchoCm).clamp(0.03, 0.97),
+                                    (posicionCarroCm!.$2 / largoCm).clamp(0.04, 0.96),
+                                  )
+                                : null;
+
+                            return Stack(
+                              children: [
+                                Column(
+                                  children: [
+                                    for (var f = 0; f < zona.filas; f++)
+                                      Expanded(
+                                        child: Row(
+                                          children: [
+                                            for (var c = 0; c < zona.columnas; c++)
+                                              Expanded(
+                                                child: _CeldaWidget(
+                                                  celda: mapa.celda(c, f),
+                                                  capa: capa,
+                                                  seleccionada:
+                                                      celdaSeleccionada?.$1 == c &&
+                                                      celdaSeleccionada?.$2 == f,
+                                                  mostrarTexto: mostrarTextoEnCelda,
+                                                  alTocar: () => alTocarCelda(c, f),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                if (trayectoriaCm.length >= 2)
+                                  Positioned.fill(
+                                    child: IgnorePointer(
+                                      child: CustomPaint(
+                                        painter: _PintorTrayectoria(
+                                          puntosCm: trayectoriaCm,
+                                          anchoCm: anchoCm,
+                                          largoCm: largoCm,
+                                          saltoMaxCm:
+                                              math.max(zona.celdaAnchoCm, zona.celdaLargoCm) * 2.2,
+                                          color: Colors.white.withValues(alpha: 0.85),
+                                        ),
                                       ),
                                     ),
-                                ],
-                              ),
-                            ),
-                        ],
+                                  ),
+                                if (posNorm != null)
+                                  AnimatedPositioned(
+                                    duration: const Duration(milliseconds: 420),
+                                    curve: Curves.easeOutCubic,
+                                    left: posNorm.dx * w - 13,
+                                    top: posNorm.dy * h - 13,
+                                    child: IgnorePointer(
+                                      child: _MarcadorCarro(rumbo: rumboCarro),
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
+                        ),
                       ),
                     ),
                   ),
@@ -136,7 +192,9 @@ class MapaCalorZona extends StatelessWidget {
             _LeyendaMapa(capa: capa),
             const SizedBox(height: 6),
             Text(
-              'Toca una celda para ver su promedio y riesgo de plaga.',
+              '${zona.anchoM == zona.anchoM.roundToDouble() ? zona.anchoM.toStringAsFixed(0) : zona.anchoM.toStringAsFixed(1)} × '
+              '${zona.largoM == zona.largoM.roundToDouble() ? zona.largoM.toStringAsFixed(0) : zona.largoM.toStringAsFixed(1)} m · '
+              'Pellizca para hacer zoom o toca una celda.',
               style: tema.textTheme.bodySmall?.copyWith(color: esquema.onSurfaceVariant),
               textAlign: TextAlign.center,
             ),
@@ -147,13 +205,44 @@ class MapaCalorZona extends StatelessWidget {
   }
 }
 
+class _MarcadorCarro extends StatelessWidget {
+  const _MarcadorCarro({required this.rumbo});
+
+  final int rumbo;
+
+  @override
+  Widget build(BuildContext context) {
+    final esquema = Theme.of(context).colorScheme;
+    return Container(
+      width: 26,
+      height: 26,
+      decoration: BoxDecoration(
+        color: esquema.surface,
+        shape: BoxShape.circle,
+        border: Border.all(color: esquema.primary, width: 2.2),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.28),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: AnimatedRotation(
+        turns: rumbo / 360,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+        child: Icon(Icons.navigation_rounded, size: 15, color: esquema.primary),
+      ),
+    );
+  }
+}
+
 class _CeldaWidget extends StatelessWidget {
   const _CeldaWidget({
     required this.celda,
     required this.capa,
     required this.seleccionada,
-    required this.tieneCarro,
-    required this.rumboCarro,
     required this.mostrarTexto,
     required this.alTocar,
   });
@@ -161,8 +250,6 @@ class _CeldaWidget extends StatelessWidget {
   final CeldaMapa celda;
   final CapaMapa capa;
   final bool seleccionada;
-  final bool tieneCarro;
-  final int rumboCarro;
   final bool mostrarTexto;
   final VoidCallback alTocar;
 
@@ -176,25 +263,24 @@ class _CeldaWidget extends StatelessWidget {
               : Colors.black87)
         : esquema.onSurfaceVariant;
 
-    return Material(
-      color: fondo,
-      child: InkWell(
-        key: ValueKey('celda-${celda.columna}-${celda.fila}'),
-        onTap: alTocar,
-        child: Container(
-          decoration: BoxDecoration(
-            border: Border.all(
-              color: seleccionada
-                  ? esquema.onSurface
-                  : esquema.surface.withValues(alpha: 0.45),
-              width: seleccionada ? 2.4 : 0.7,
-            ),
+    return InkWell(
+      key: ValueKey('celda-${celda.columna}-${celda.fila}'),
+      onTap: alTocar,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOut,
+        decoration: BoxDecoration(
+          color: fondo,
+          border: Border.all(
+            color: seleccionada
+                ? esquema.onSurface
+                : esquema.surface.withValues(alpha: 0.4),
+            width: seleccionada ? 2.4 : 0.6,
           ),
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              if (mostrarTexto && celda.tieneDatos && !tieneCarro)
-                FittedBox(
+        ),
+        child: Center(
+          child: mostrarTexto && celda.tieneDatos
+              ? FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Padding(
                     padding: const EdgeInsets.all(2),
@@ -207,23 +293,8 @@ class _CeldaWidget extends StatelessWidget {
                       ),
                     ),
                   ),
-                ),
-              if (tieneCarro)
-                Container(
-                  width: 20,
-                  height: 20,
-                  decoration: BoxDecoration(
-                    color: esquema.surface,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: esquema.primary, width: 2),
-                  ),
-                  child: Transform.rotate(
-                    angle: (rumboCarro - 90) * math.pi / 180,
-                    child: Icon(Icons.navigation_rounded, size: 12, color: esquema.primary),
-                  ),
-                ),
-            ],
-          ),
+                )
+              : null,
         ),
       ),
     );
@@ -330,4 +401,119 @@ class _LeyendaMapa extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Dibuja la trayectoria reciente del carro de forma suave (curva cuadrática),
+/// evitando puntos duplicados consecutivos y rompiendo saltos bruscos para que
+/// nunca se crucen líneas diagonales a través del mapa.
+class _PintorTrayectoria extends CustomPainter {
+  const _PintorTrayectoria({
+    required this.puntosCm,
+    required this.anchoCm,
+    required this.largoCm,
+    required this.saltoMaxCm,
+    required this.color,
+  });
+
+  final List<(double x, double y)> puntosCm;
+  final double anchoCm;
+  final double largoCm;
+  final double saltoMaxCm;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (puntosCm.length < 2 || anchoCm <= 0 || largoCm <= 0) return;
+
+    // 1. Filtrar puntos consecutivos prácticamente idénticos y limitar al tramo reciente
+    // para que la trayectoria nunca se vuelva una maraña de líneas superpuestas.
+    final limpios = <(double x, double y)>[];
+    for (final p in puntosCm) {
+      if (limpios.isEmpty) {
+        limpios.add(p);
+      } else {
+        final prev = limpios.last;
+        final dx = p.$1 - prev.$1;
+        final dy = p.$2 - prev.$2;
+        if (math.sqrt(dx * dx + dy * dy) >= 2.0) limpios.add(p);
+      }
+    }
+    if (limpios.length < 2) return;
+
+    const maxPuntosVisibles = 36;
+    final recientes = limpios.length > maxPuntosVisibles
+        ? limpios.sublist(limpios.length - maxPuntosVisibles)
+        : limpios;
+
+    // 2. Dividir en segmentos continuos (rompe si hay un salto grande o reinicio)
+    final segmentos = <List<(double x, double y)>>[];
+    var actual = <(double x, double y)>[recientes.first];
+    for (var i = 1; i < recientes.length; i++) {
+      final prev = recientes[i - 1];
+      final cur = recientes[i];
+      final dx = cur.$1 - prev.$1;
+      final dy = cur.$2 - prev.$2;
+      final dist = math.sqrt(dx * dx + dy * dy);
+      if (dist > saltoMaxCm) {
+        if (actual.length >= 2) segmentos.add(actual);
+        actual = [cur];
+      } else {
+        actual.add(cur);
+      }
+    }
+    if (actual.length >= 2) segmentos.add(actual);
+
+    Offset aPantalla((double x, double y) p) => Offset(
+      (p.$1 / anchoCm).clamp(0.03, 0.97) * size.width,
+      (p.$2 / largoCm).clamp(0.04, 0.96) * size.height,
+    );
+
+    final sombra = Paint()
+      ..color = Colors.black.withValues(alpha: 0.22)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.0
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final trazo = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    for (final seg in segmentos) {
+      final pts = seg.map(aPantalla).toList();
+      final path = Path()..moveTo(pts.first.dx, pts.first.dy);
+      if (pts.length == 2) {
+        path.lineTo(pts[1].dx, pts[1].dy);
+      } else {
+        for (var i = 1; i < pts.length - 1; i++) {
+          final medio = Offset(
+            (pts[i].dx + pts[i + 1].dx) / 2,
+            (pts[i].dy + pts[i + 1].dy) / 2,
+          );
+          path.quadraticBezierTo(pts[i].dx, pts[i].dy, medio.dx, medio.dy);
+        }
+        path.lineTo(pts.last.dx, pts.last.dy);
+      }
+      canvas.drawPath(path, sombra);
+      canvas.drawPath(path, trazo);
+    }
+
+    // Punto de inicio del último segmento continuo
+    if (segmentos.isNotEmpty) {
+      final inicio = aPantalla(segmentos.last.first);
+      canvas.drawCircle(inicio, 3.2, Paint()..color = color);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PintorTrayectoria old) =>
+      old.puntosCm.length != puntosCm.length ||
+      (puntosCm.isNotEmpty &&
+          old.puntosCm.isNotEmpty &&
+          old.puntosCm.last != puntosCm.last) ||
+      old.anchoCm != anchoCm ||
+      old.largoCm != largoCm;
 }
