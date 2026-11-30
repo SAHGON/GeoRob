@@ -2,8 +2,9 @@
 // Recorre la zona por tramos, mide humedad/temperatura con el DHT11 y
 // expone los datos por WiFi (HTTP/JSON) según el contrato de Claude.md.
 //
-// Red: intenta conectarse al hotspot del teléfono (secrets.h). Si no lo
-// encuentra en 15 s, crea su propia red "CarritoHumedad" (IP 192.168.4.1).
+// Red: crea su propia red "CarritoHumedad" (clave carrito123, IP 192.168.4.1)
+// y la app se conecta a ella. Opcional: con USAR_HOTSPOT = true y secrets.h,
+// intenta antes unirse a un hotspot/router de 2.4 GHz durante 15 s.
 
 #include <WiFi.h>
 #include <WebServer.h>
@@ -56,6 +57,7 @@ const int DHT_MIN_MS = 2000;          // el DHT11 necesita ≥2 s entre lecturas
 const int LECTURA_LIBRE_MS = 3000;    // fuera de auto, refrescar /state cada 3 s
 const int SONAR_MS = 50;              // cada cuánto mide el HC-SR04
 const bool ARRANCAR_EN_AUTO = true;   // true = se comporta como antes al encender
+const bool USAR_HOTSPOT = false;      // false = arranca directo en modo AP (red propia)
 
 const int FREQ = 5000, RES = 8;
 DHT dht(DHT_PIN, DHT11);
@@ -206,8 +208,8 @@ void guardarLectura() {
   integrarPosicion();
   Lectura &l = lecturas[siguienteId % MAX_LECTURAS];
   l = {siguienteId, millis(), posX, posY, humActual, tempActual};
-  Serial.printf("#%u Humedad: %.0f %%  Temp: %.0f C  Pos: (%.0f, %.0f) cm  Rumbo: %d\n",
-                l.id, l.hum, l.temp, l.x, l.y, rumbo);
+  Serial.printf("#%lu Humedad: %.0f %%  Temp: %.0f C  Pos: (%.0f, %.0f) cm  Rumbo: %d\n",
+                (unsigned long)l.id, l.hum, l.temp, l.x, l.y, rumbo);
   siguienteId++;
 }
 
@@ -300,9 +302,33 @@ char bootId[9];
 bool enModoAP = false;
 String ipActual;
 
+// Si no se pudo conectar al hotspot, explica por qué y lista las redes visibles.
+void diagnosticarWiFi() {
+  wl_status_t st = WiFi.status();
+  const char *motivo = st == WL_NO_SSID_AVAIL   ? "no se ve la red (¿5 GHz, apagada o nombre distinto?)"
+                       : st == WL_CONNECT_FAILED ? "la red rechazó la conexión (¿clave incorrecta o solo WPA3?)"
+                       : st == WL_DISCONNECTED   ? "sin respuesta (¿clave incorrecta o señal débil?)"
+                                                 : "desconocido";
+  Serial.printf("No se pudo conectar a \"%s\" (estado %d): %s\n", WIFI_SSID, st, motivo);
+  WiFi.disconnect();
+  int n = WiFi.scanNetworks();
+  Serial.printf("Redes 2.4 GHz visibles (%d):\n", n);
+  bool visible = false;
+  for (int i = 0; i < n; i++) {
+    Serial.printf("  \"%s\"  %d dBm\n", WiFi.SSID(i).c_str(), (int)WiFi.RSSI(i));
+    if (WiFi.SSID(i) == WIFI_SSID)
+      visible = true;
+  }
+  WiFi.scanDelete();
+  if (visible)
+    Serial.println("=> El hotspot SÍ se ve: revisa la clave y que la seguridad sea WPA2.");
+  else
+    Serial.println("=> El hotspot NO se ve: ponlo en banda 2.4 GHz y revisa que esté encendido.");
+}
+
 void iniciarWiFi() {
   bool conectado = false;
-  if (strlen(WIFI_SSID) > 0) {
+  if (USAR_HOTSPOT && strlen(WIFI_SSID) > 0) {
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false);
     WiFi.setAutoReconnect(true);
@@ -315,6 +341,8 @@ void iniciarWiFi() {
     }
     Serial.println();
     conectado = WiFi.status() == WL_CONNECTED;
+    if (!conectado)
+      diagnosticarWiFi();
   }
   if (conectado) {
     ipActual = WiFi.localIP().toString();

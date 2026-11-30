@@ -45,7 +45,7 @@ Comportamiento que ya funciona:
 2. Si hay obstáculo a menos de `DIST_STOP` (18 cm, 2 de 3 lecturas), retrocede, gira y sigue.
 3. Se detiene, espera `REPOSO_MS` y lee el DHT11.
 
-Ya implementado: WiFi (hotspot + respaldo AP), mDNS `carrito.local`, servidor HTTP con todos los endpoints del contrato, `boot_id`, posición estimada y búfer circular de 500 lecturas. El `loop()` ya no usa `delay()`: el modo auto es una máquina de estados con los mismos tiempos de antes. Modo manual: `adelante`/`atras` avanzan `PASO_MS` y paran solos; `izq`/`der` giran 90° (`GIRO_MS`). Cualquier orden de `/cmd` pasa el carro a manual. Solo se guardan lecturas en modo auto (al final de cada tramo).
+Ya implementado y probado en la placa: WiFi en modo AP (hotspot opcional), mDNS `carrito.local`, servidor HTTP con todos los endpoints del contrato, `boot_id`, posición estimada y búfer circular de 500 lecturas. El `loop()` ya no usa `delay()`: el modo auto es una máquina de estados con los mismos tiempos de antes. Modo manual: `adelante`/`atras` avanzan `PASO_MS` y paran solos; `izq`/`der` giran 90° (`GIRO_MS`). Cualquier orden de `/cmd` pasa el carro a manual. Solo se guardan lecturas en modo auto (al final de cada tramo).
 
 Ajustes en constantes: `INV_IZQ`, `INV_DER` (sentido de giro), `VEL` (% PWM), `DIST_STOP`, `TRAMO_MS`, `RETRO_MS`, `GIRO_MS`, `REPOSO_MS`, `CM_POR_SEG`, `PASO_MS`, `ARRANCAR_EN_AUTO`. `VEL`, `DIST_STOP` y `TRAMO_MS` también cambian por `/config` (se pierden al reiniciar).
 Compilar con Arduino IDE (placa **ESP32 Dev Module**, core esp32 4.0.0) o con el `arduino-cli` del IDE, copiando el sketch a una carpeta `esp32/`. Bibliotecas: _DHT sensor library_ y _Adafruit Unified Sensor_. El usuario sube el firmware a la placa a mano.
@@ -60,10 +60,10 @@ ESP32 (carro) ──HTTP/JSON──▶ App Flutter ──HTTP/JSON──▶ Back
 
 ### Red
 
-- **Modo principal: hotspot del teléfono.** El teléfono comparte su conexión; el ESP32 se conecta como cliente (modo estación). Así el teléfono habla con el carro y, a la vez, tiene internet para llegar al backend.
-- Credenciales WiFi en `hardware/secrets.h` (en `.gitignore`); `hardware/secrets.example.h` es la plantilla versionada. Red propia de respaldo: clave `carrito123`.
-- La IP del ESP32 dentro del hotspot cambia: el firmware la imprime por serie al conectarse y la app permite escribirla en Ajustes (opcional: anunciar `carrito.local` por mDNS).
-- **Respaldo:** si no encuentra el hotspot en ~15 s, el ESP32 crea su propia red (modo AP): SSID `CarritoHumedad`, IP `192.168.4.1`.
+- **Modo principal: red propia del carro (modo AP).** El ESP32 crea la red `CarritoHumedad` (clave `carrito123`, IP fija `192.168.4.1`) y el teléfono se conecta a ella. Decidido porque el hotspot del teléfono del usuario (POCO M7 Pro 5G) no ofrece 2.4 GHz y el ESP32 solo usa 2.4 GHz.
+- Con el teléfono en la red del carro, Android sigue usando los **datos móviles** para internet: la app habla con `192.168.4.1` por WiFi y puede sincronizar con el backend por datos móviles. Si Android desconecta la red por "sin internet", elegir "mantener conexión".
+- El firmware arranca directo en AP (`USAR_HOTSPOT = false`). **Opcional (otro teléfono o router de 2.4 GHz):** con `USAR_HOTSPOT = true` y `hardware/secrets.h` (plantilla `secrets.example.h`, en `.gitignore`) el ESP32 intenta unirse como cliente durante 15 s; la IP la imprime por serie (también `carrito.local` por mDNS). Si falla, imprime el motivo y las redes visibles, y cae al modo AP.
+- Bluetooth descartado: duplicaría el trabajo (firmware + app BLE) sin ventaja sobre el modo AP.
 - La app consulta `/state` cada ~500 ms.
 
 ### Flujo de los datos
@@ -122,6 +122,7 @@ Migraciones SQL versionadas en `backend/migraciones/`.
 
 ## App móvil: pantallas
 
+0. **Onboarding (solo la primera vez):** bienvenida → conectar a la red del carro (lista de redes cercanas con `wifi_scan`, el carro destacado arriba; al tocarla se conecta con `wifi_iot` usando la clave del carro y `forceWifiUsage(true)` para que el tráfico de la app vaya por esa red; luego prueba `GET /` sola. En iOS no se pueden listar redes: instrucciones manuales. Todo el paso es opcional) → aviso de plagas (obligatorio aceptar) → tamaño de la zona (ancho/largo en m, columnas/filas). Se guarda en `shared_preferences`; se puede repetir desde el inicio.
 1. **Mapa:** cuadrícula configurable (por defecto 8×6) coloreada de seco (ocre) a húmedo (azul) según el **promedio** de humedad de cada celda, con la posición del carro. Tocar una celda muestra promedio, número de lecturas y riesgo de plaga de esa celda.
 2. **Lectura actual:** humedad, temperatura, distancia al obstáculo y modo.
 3. **Riesgo de plaga:** nivel, probabilidad general, condición climática, plagas probables con motivo y recomendaciones (para la celda elegida o para todo el recorrido).
@@ -169,7 +170,7 @@ docs/
 ## Cómo trabajar
 
 - Hacer tareas pequeñas y probar cada una antes de seguir. Commits pequeños.
-- Preguntar antes de añadir dependencias nuevas (paquetes de pub.dev o npm). Previstas, pendientes de confirmar: `sqflite` y `http` en la app, `postgres` en el backend.
+- Preguntar antes de añadir dependencias nuevas (paquetes de pub.dev o npm). Aprobadas: `http`, `shared_preferences`, `wifi_scan` y `wifi_iot` en la app (Android pide permiso de ubicación precisa para listar redes). Previstas, pendientes de confirmar: `sqflite` en la app, `postgres` en el backend.
 - App: Dart con null safety, `flutter analyze` sin avisos y `flutter test` en verde antes de cada commit.
 - Backend y servidor simulado: TypeScript en modo estricto.
 - Comentarios y textos en español.
@@ -181,11 +182,12 @@ docs/
 
 - [ ] Servidor simulado en `tools/mock-server` según el contrato del carro.
 - [ ] `riesgo_plaga.dart` portado desde `pestAnalyzer.ts`, con pruebas.
-- [ ] App con mapa, lectura, riesgo y controles contra el simulado.
+- [x] App: proyecto Flutter en `app/` y onboarding con lista de redes WiFi.
+- [ ] App con mapa, lectura, riesgo y controles.
 - [ ] Guardado local de lecturas y recorridos en la app.
 - [ ] Backend Hono + PostgreSQL con Docker Compose.
 - [ ] Sincronización app → backend (cola, lotes, idempotente).
-- [x] Firmware: WiFi (hotspot + respaldo AP), servidor HTTP, `boot_id` y endpoints del contrato (compila; falta probar en la placa).
+- [x] Firmware: WiFi en modo AP (hotspot opcional), servidor HTTP, `boot_id` y endpoints del contrato. Arranca y guarda lecturas en la placa; falta probar los endpoints desde el teléfono.
 - [x] Posición estimada y búfer de lecturas (`/readings`).
 - [ ] Integración real y calibración (`CM_POR_SEG`, `GIRO_MS`).
 - [ ] Opcional: exportar lecturas a CSV desde la app o el backend.
