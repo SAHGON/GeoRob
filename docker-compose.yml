@@ -1,0 +1,29 @@
+# Base de datos del proyecto Carrito Humedad.
+# Arranque:  docker compose up -d      Estado:  docker compose ps
+# Consola:   docker compose exec postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+# Las credenciales salen de .env (copiar .env.example y cambiar la clave).
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: carrito-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Falta POSTGRES_USER en .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en .env}
+      POSTGRES_DB: ${POSTGRES_DB:?Falta POSTGRES_DB en .env}
+      TZ: America/Mexico_City
+      PGTZ: America/Mexico_City
+    ports:
+      # Solo accesible desde esta PC; la app llegará a los datos a través del backend.
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - datos_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  datos_postgres:

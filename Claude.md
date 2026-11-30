@@ -95,34 +95,43 @@ Estimada por tiempo (sin encoders): el firmware suma `CM_POR_SEG * tiempo` en la
 - `POST /config` con `{ "vel": 55, "distStop": 18, "tramoMs": 3000 }`
 - Errores: JSON `{ "error": "mensaje" }` con código HTTP adecuado. Activar CORS en el firmware.
 
-## Backend (Hono + PostgreSQL)
+## Backend (Hono + PostgreSQL) — `backend/`
 
+Hono + `@hono/node-server`, driver `postgres` (v4), `bcryptjs`, `zod` (v4); TypeScript estricto ejecutado con `tsx`. Referencia (no copiar tal cual): `proyecto_robot_cultivos/backend_hono`, que usaba `db.json`.
 Solo almacena y consulta datos crudos; **no calcula el riesgo** (eso lo hace la app, para que funcione sin conexión).
 
-- `POST /api/recorridos` con `{ "uuid": "...", "inicio": "2026-11-29T10:00:00Z", "nombre": "Parcela norte" }`
-- `GET /api/recorridos` → lista con número de lecturas.
-- `POST /api/recorridos/:uuid/lecturas` con `[ { "id_local": 1, "ts_carro": 123456, "fecha": "...", "x": 120, "y": 40, "humedad": 61, "temp": 19 } ]` → `{ "insertadas": 10, "duplicadas": 2 }`
-- `GET /api/recorridos/:uuid/lecturas`
-- `GET /api/salud` → `{ "ok": true }`
+- Comandos (desde `backend/`, leen `../.env`): `npm run dev` (recarga sola), `npm start`, `npm run migrar`, `npm run typecheck`, `npm test` (usa la base `carrito_humedad_test`, que crea sola; requiere `docker compose up -d`).
+- Escucha en `0.0.0.0:3000`; desde el teléfono: `http://<IP de la PC>:3000` (misma red WiFi). firewalld (zona FedoraWorkstation) ya permite 1025-65535.
+- Al arrancar aplica las migraciones pendientes de `backend/migraciones/*.sql` (tabla `migraciones`).
+- Cuentas: correo + contraseña; cada usuario **solo ve sus recorridos**. Contraseñas con bcrypt; sesión con JWT HS256 (30 días) firmado con `JWT_SECRETO` de `.env`. El login no revela si un correo existe (mismo mensaje y tiempo).
 
-Tablas:
+Endpoints (errores siempre `{ "error": "mensaje" }`):
 
-- `recorridos (uuid PK, nombre, inicio, creado_en)`
-- `lecturas (id serial PK, recorrido_uuid FK, id_local, ts_carro, fecha, x, y, humedad, temp, UNIQUE(recorrido_uuid, id_local))`
+- `GET /api/salud` → `{ "ok": true, "db": true }`
+- `POST /api/auth/registro` con `{ "email", "nombre", "clave" (≥ 8) }` → 201 `{ "token", "usuario": { "id", "email", "nombre" } }`; 409 si el correo ya existe.
+- `POST /api/auth/login` con `{ "email", "clave" }` → `{ "token", "usuario" }`; 401 si no coincide.
+- `GET /api/auth/yo` (con sesión) → `{ "usuario" }`
+- Con `Authorization: Bearer <token>`:
+  - `POST /api/recorridos` con `{ "uuid", "nombre"?, "inicio" (ISO 8601 con zona) }` → 201 nuevo, 200 si ya era del usuario, 409 si el uuid es de otro.
+  - `GET /api/recorridos` → `{ "recorridos": [ { "uuid", "nombre", "inicio", "lecturas" } ] }`
+  - `POST /api/recorridos/:uuid/lecturas` con `[ { "id_local", "ts_carro", "fecha", "x", "y", "humedad"|null, "temp"|null } ]` (máx. 1000) → `{ "insertadas", "duplicadas" }`
+  - `GET /api/recorridos/:uuid/lecturas` → `{ "lecturas": [...] }` (orden por `id_local`)
+  - Recorrido ajeno o inexistente → 404.
 
-Migraciones SQL versionadas en `backend/migraciones/`.
+Tablas: `usuarios (id, email único en minúsculas, nombre, hash_clave, creado_en)`, `recorridos (uuid PK, usuario_id FK, nombre, inicio, creado_en)`, `lecturas (id, recorrido_uuid FK, id_local, ts_carro, fecha, x, y, humedad, temp, UNIQUE(recorrido_uuid, id_local))`.
 
 ### Docker Compose (`docker-compose.yml` en la raíz)
 
-- `postgres` (imagen oficial `postgres:16`) con volumen nombrado para persistir los datos.
-- `backend` (Hono) que depende de `postgres` y lee `DATABASE_URL` del entorno.
-- Opcional: `adminer` para revisar las tablas desde el navegador.
-- Contraseñas en `.env` (en `.gitignore`); versionar `.env.example`.
-- Arranque: `docker compose up -d`.
+- Solo tiene `postgres` (`postgres:16-alpine`, contenedor `carrito-postgres`) con volumen `datos_postgres`, healthcheck y zona horaria `America/Mexico_City`. El backend se agregará como servicio después.
+- Puerto publicado **solo en 127.0.0.1** y por defecto el **5433** (el 5432 lo ocupa `agora_postgres`, de otro proyecto del usuario: no tocarlo).
+- Credenciales en `.env` (en `.gitignore`); plantilla `.env.example`.
+- Comandos: `docker compose up -d`, `docker compose ps`, `docker compose exec postgres psql -U carrito -d carrito_humedad`.
+- `docker compose down` conserva los datos; `docker compose down -v` **borra** la base (pedir confirmación antes de usarlo).
 
 ## App móvil: pantallas
 
 0. **Onboarding (solo la primera vez):** bienvenida → conectar a la red del carro (lista de redes cercanas con `wifi_scan`, el carro destacado arriba; al tocarla se conecta con `wifi_iot` usando la clave del carro y `forceWifiUsage(true)` para que el tráfico de la app vaya por esa red; luego prueba `GET /` sola. En iOS no se pueden listar redes: instrucciones manuales. Todo el paso es opcional) → aviso de plagas (obligatorio aceptar) → tamaño de la zona (ancho/largo en m, columnas/filas). Se guarda en `shared_preferences`; se puede repetir desde el inicio.
+0. **Sesión (después del onboarding):** iniciar sesión o crear cuenta (servidor, correo, contraseña) o **continuar sin cuenta** (los datos quedan en el teléfono; no se vuelve a preguntar). Token en `flutter_secure_storage`. Antes de hablar con el backend la app suelta la red del carro (`usarRedDelCarro(false)`), porque con `forceWifiUsage(true)` todo su tráfico iría a la red sin internet. No se pueden usar carro y backend a la vez: la sincronización se hará cuando el teléfono no esté atado al carro.
 1. **Mapa:** cuadrícula configurable (por defecto 8×6) coloreada de seco (ocre) a húmedo (azul) según el **promedio** de humedad de cada celda, con la posición del carro. Tocar una celda muestra promedio, número de lecturas y riesgo de plaga de esa celda.
 2. **Lectura actual:** humedad, temperatura, distancia al obstáculo y modo.
 3. **Riesgo de plaga:** nivel, probabilidad general, condición climática, plagas probables con motivo y recomendaciones (para la celda elegida o para todo el recorrido).
@@ -170,7 +179,7 @@ docs/
 ## Cómo trabajar
 
 - Hacer tareas pequeñas y probar cada una antes de seguir. Commits pequeños.
-- Preguntar antes de añadir dependencias nuevas (paquetes de pub.dev o npm). Aprobadas: `http`, `shared_preferences`, `wifi_scan` y `wifi_iot` en la app (Android pide permiso de ubicación precisa para listar redes). Previstas, pendientes de confirmar: `sqflite` en la app, `postgres` en el backend.
+- Preguntar antes de añadir dependencias nuevas (paquetes de pub.dev o npm). Aprobadas: `http`, `shared_preferences`, `wifi_scan`, `wifi_iot` y `flutter_secure_storage` en la app (Android pide permiso de ubicación precisa para listar redes); `hono`, `@hono/node-server`, `postgres`, `bcryptjs` y `zod` en el backend. Prevista, pendiente de confirmar: `sqflite` en la app.
 - App: Dart con null safety, `flutter analyze` sin avisos y `flutter test` en verde antes de cada commit.
 - Backend y servidor simulado: TypeScript en modo estricto.
 - Comentarios y textos en español.
@@ -185,7 +194,9 @@ docs/
 - [x] App: proyecto Flutter en `app/` y onboarding con lista de redes WiFi.
 - [ ] App con mapa, lectura, riesgo y controles.
 - [ ] Guardado local de lecturas y recorridos en la app.
-- [ ] Backend Hono + PostgreSQL con Docker Compose.
+- [x] Docker Compose con PostgreSQL.
+- [x] Backend Hono conectado a PostgreSQL: cuentas (JWT) y recorridos/lecturas por usuario, con pruebas.
+- [x] App: inicio de sesión / crear cuenta / continuar sin cuenta.
 - [ ] Sincronización app → backend (cola, lotes, idempotente).
 - [x] Firmware: WiFi en modo AP (hotspot opcional), servidor HTTP, `boot_id` y endpoints del contrato. Arranca y guarda lecturas en la placa; falta probar los endpoints desde el teléfono.
 - [x] Posición estimada y búfer de lecturas (`/readings`).

@@ -10,6 +10,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'utiles.dart';
+
 class WifiFalso implements WifiCarro {
   WifiFalso({this.redes = const [], this.error, this.conectaOk = true});
 
@@ -35,6 +37,11 @@ class WifiFalso implements WifiCarro {
 
   @override
   Future<String?> redActual() async => actual;
+
+  bool usandoRedCarro = false;
+
+  @override
+  Future<void> usarRedDelCarro(bool usar) async => usandoRedCarro = usar;
 }
 
 RedWifi red(String ssid, int dbm, {int mhz = 2437, bool segura = true}) =>
@@ -56,7 +63,14 @@ Future<void> abrirPasoConexion(WidgetTester t, WifiFalso wifi) async {
   addTearDown(t.view.reset);
   SharedPreferences.setMockInitialValues({});
   final ajustes = await Ajustes.cargar();
-  await t.pumpWidget(CarritoApp(ajustes: ajustes, fabricaCliente: clienteOk, wifi: wifi));
+  await t.pumpWidget(
+    CarritoApp(
+      ajustes: ajustes,
+      repositorioSesion: repoMemoria(),
+      fabricaCliente: clienteOk,
+      wifi: wifi,
+    ),
+  );
   await t.tap(find.widgetWithText(FilledButton, 'Siguiente'));
   await t.pumpAndSettle();
 }

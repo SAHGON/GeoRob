@@ -10,6 +10,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'utiles.dart';
+
 ClienteCarro clienteFalso(String ip, {bool responde = true}) => ClienteCarro(
   ip: ip,
   cliente: MockClient(
@@ -51,7 +53,9 @@ void main() {
   testWidgets('flujo completo: guarda IP y zona y muestra el inicio', (t) async {
     tamanoTelefono(t);
     final ajustes = await ajustesConValores({});
-    await t.pumpWidget(CarritoApp(ajustes: ajustes, fabricaCliente: clienteFalso));
+    await t.pumpWidget(
+      CarritoApp(ajustes: ajustes, repositorioSesion: repoMemoria(), fabricaCliente: clienteFalso),
+    );
 
     // 1. Bienvenida
     expect(find.text('Bienvenido a Carrito Humedad'), findsOneWidget);
@@ -82,8 +86,8 @@ void main() {
     await t.tap(find.text('Empezar'));
     await t.pumpAndSettle();
 
-    // Inicio y valores guardados
-    expect(find.text('Repetir bienvenida'), findsOneWidget);
+    // Después del onboarding pide iniciar sesión; los valores ya están guardados.
+    expect(find.text('Inicia sesión'), findsOneWidget);
     expect(ajustes.onboardingHecho, isTrue);
     expect(ajustes.ipCarro, '192.168.4.1');
     expect(ajustes.zona.anchoM, 6.5);
@@ -95,7 +99,11 @@ void main() {
     tamanoTelefono(t);
     final ajustes = await ajustesConValores({});
     await t.pumpWidget(
-      CarritoApp(ajustes: ajustes, fabricaCliente: (ip) => clienteFalso(ip, responde: false)),
+      CarritoApp(
+        ajustes: ajustes,
+        repositorioSesion: repoMemoria(),
+        fabricaCliente: (ip) => clienteFalso(ip, responde: false),
+      ),
     );
     await tocarSiguiente(t);
     await tocar(t, find.text('Probar conexión'));
@@ -107,7 +115,9 @@ void main() {
   testWidgets('no termina con una zona inválida', (t) async {
     tamanoTelefono(t);
     final ajustes = await ajustesConValores({});
-    await t.pumpWidget(CarritoApp(ajustes: ajustes, fabricaCliente: clienteFalso));
+    await t.pumpWidget(
+      CarritoApp(ajustes: ajustes, repositorioSesion: repoMemoria(), fabricaCliente: clienteFalso),
+    );
     await tocarSiguiente(t);
     await tocarSiguiente(t);
     await tocar(t, find.byType(CheckboxListTile));
@@ -122,8 +132,15 @@ void main() {
 
   testWidgets('si ya se hizo, abre directo en el inicio y se puede repetir', (t) async {
     tamanoTelefono(t);
-    final ajustes = await ajustesConValores({'onboarding_hecho': true, 'ip_carro': '10.0.0.7'});
-    await t.pumpWidget(CarritoApp(ajustes: ajustes, fabricaCliente: clienteFalso));
+    final ajustes = await ajustesConValores({
+      'onboarding_hecho': true,
+      'ip_carro': '10.0.0.7',
+      'sin_cuenta': true,
+    });
+    await t.pumpWidget(
+      CarritoApp(ajustes: ajustes, repositorioSesion: repoMemoria(), fabricaCliente: clienteFalso),
+    );
+    await t.pumpAndSettle();
     expect(find.text('10.0.0.7'), findsOneWidget);
 
     await t.tap(find.text('Repetir bienvenida'));

@@ -56,6 +56,10 @@ abstract class WifiCarro {
 
   /// Nombre de la red a la que está conectado el teléfono, si se sabe.
   Future<String?> redActual();
+
+  /// true: el tráfico de la app va por la red del carro (sin internet).
+  /// false: va por la red normal (para el backend). No se pueden usar ambas a la vez.
+  Future<void> usarRedDelCarro(bool usar);
 }
 
 /// Ordena: primero el carro, luego por señal; quita nombres vacíos y repetidos.
@@ -130,8 +134,13 @@ class WifiCarroAndroid implements WifiCarro {
       timeoutInSeconds: 30,
     );
     // La red del carro no tiene internet: sin esto Android mandaría el tráfico por datos móviles.
-    if (ok) await WiFiForIoTPlugin.forceWifiUsage(true);
+    if (ok) await usarRedDelCarro(true);
     return ok;
+  }
+
+  @override
+  Future<void> usarRedDelCarro(bool usar) async {
+    if (soportado) await WiFiForIoTPlugin.forceWifiUsage(usar);
   }
 
   @override

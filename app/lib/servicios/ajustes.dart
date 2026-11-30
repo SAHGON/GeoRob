@@ -38,6 +38,8 @@ class Ajustes {
   static const _kLargo = 'zona_largo_m';
   static const _kColumnas = 'zona_columnas';
   static const _kFilas = 'zona_filas';
+  static const _kUrlBackend = 'url_backend';
+  static const _kSinCuenta = 'sin_cuenta';
 
   final SharedPreferences _prefs;
 
@@ -56,6 +58,14 @@ class Ajustes {
   }
 
   Future<void> guardarIp(String ip) => _prefs.setString(_kIp, ip.trim());
+
+  /// URL del backend (p. ej. http://192.168.1.50:3000); null si aún no se configuró.
+  String? get urlBackend => _prefs.getString(_kUrlBackend);
+  Future<void> guardarUrlBackend(String url) => _prefs.setString(_kUrlBackend, url);
+
+  /// El usuario eligió usar la app sin cuenta (no se le vuelve a pedir al abrir).
+  bool get sinCuenta => _prefs.getBool(_kSinCuenta) ?? false;
+  Future<void> guardarSinCuenta(bool v) => _prefs.setBool(_kSinCuenta, v);
 
   Future<void> guardarZona(ConfigZona z) async {
     await _prefs.setDouble(_kAncho, z.anchoM);
