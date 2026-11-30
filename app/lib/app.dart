@@ -20,6 +20,7 @@ class CarritoApp extends StatefulWidget {
     required this.ajustes,
     required this.repositorioSesion,
     this.sesionInicial,
+    this.urlBackend,
     this.fabricaCliente,
     this.fabricaBackend,
     this.wifi,
@@ -28,6 +29,7 @@ class CarritoApp extends StatefulWidget {
   final Ajustes ajustes;
   final RepositorioSesion repositorioSesion;
   final Sesion? sesionInicial;
+  final String? urlBackend;
 
   /// Dependencias inyectables para las pruebas.
   final FabricaCliente? fabricaCliente;
@@ -83,6 +85,7 @@ class _CarritoAppState extends State<CarritoApp> {
     if (_pedirSesion) {
       return SesionPantalla(
         ajustes: widget.ajustes,
+        urlBackend: widget.urlBackend,
         crearCliente: _crearBackend,
         wifi: _wifi,
         alIniciar: _sesionIniciada,
@@ -91,7 +94,10 @@ class _CarritoAppState extends State<CarritoApp> {
     }
     return InicioPantalla(
       ajustes: widget.ajustes,
+      urlBackend: widget.urlBackend,
       sesion: _sesion,
+      crearCliente: _crearCliente,
+      wifi: _wifi,
       alIniciarSesion: () => setState(() => _pedirSesion = true),
       alCerrarSesion: _cerrarSesion,
       alRepetirOnboarding: _repetirOnboarding,
@@ -101,7 +107,7 @@ class _CarritoAppState extends State<CarritoApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Carrito Humedad',
+      title: 'ROMEX',
       debugShowCheckedModeBanner: false,
       theme: temaClaro(),
       darkTheme: temaOscuro(),

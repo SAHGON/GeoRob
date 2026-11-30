@@ -50,6 +50,7 @@ Future<(Ajustes, AlmacenMemoria)> abrir(
   Map<String, Object> prefs = const {'onboarding_hecho': true},
   Sesion? sesion,
   AlmacenMemoria? almacen,
+  String? urlBackend = 'http://pc:3000',
 }) async {
   t.view.physicalSize = const Size(1080, 2400);
   t.view.devicePixelRatio = 3;
@@ -63,6 +64,7 @@ Future<(Ajustes, AlmacenMemoria)> abrir(
       ajustes: ajustes,
       repositorioSesion: RepositorioSesion(a),
       sesionInicial: sesion,
+      urlBackend: urlBackend,
       fabricaBackend: backendFalso,
     ),
   );
@@ -80,25 +82,35 @@ Future<void> tocar(WidgetTester t, Finder f) async {
 }
 
 void main() {
-  testWidgets('inicia sesión, guarda el token y muestra el usuario', (t) async {
-    final (ajustes, almacen) = await abrir(t);
+  testWidgets('inicia sesión directo con urlBackend sin pedir servidor, guarda el token y muestra el usuario', (
+    t,
+  ) async {
+    final (_, almacen) = await abrir(t, urlBackend: ' 192.168.1.79:3000/ ');
     expect(find.text('Inicia sesión'), findsOneWidget);
+    expect(campo('Servidor'), findsNothing);
 
-    await t.enterText(campo('Servidor'), ' 192.168.1.79:3000/ ');
     await t.enterText(campo('Correo'), 'ana@ejemplo.com');
     await t.enterText(campo('Contraseña'), 'secreta123');
     await tocar(t, find.widgetWithText(FilledButton, 'Entrar'));
 
     expect(peticiones.single.toString(), 'http://192.168.1.79:3000/api/auth/login');
+    await tocar(t, find.text('Perfil'));
     expect(find.text('Ana'), findsOneWidget);
     expect(find.text('Cerrar sesión'), findsOneWidget);
-    expect(ajustes.urlBackend, 'http://192.168.1.79:3000');
     expect(almacen.datos['sesion_token'], 'tok-123');
   });
 
+  testWidgets('muestra error si BACKEND_URL no está configurado', (t) async {
+    await abrir(t, urlBackend: null);
+    await t.enterText(campo('Correo'), 'ana@ejemplo.com');
+    await t.enterText(campo('Contraseña'), 'secreta123');
+    await tocar(t, find.widgetWithText(FilledButton, 'Entrar'));
+    expect(find.text('No se configuró BACKEND_URL en el archivo .env.'), findsOneWidget);
+    expect(peticiones, isEmpty);
+  });
+
   testWidgets('muestra el error del servidor si la contraseña es incorrecta', (t) async {
-    await abrir(t, prefs: {'onboarding_hecho': true, 'url_backend': 'http://pc:3000'});
-    expect(find.text('http://pc:3000'), findsOneWidget); // recuerda el servidor
+    await abrir(t);
     await t.enterText(campo('Correo'), 'ana@ejemplo.com');
     await t.enterText(campo('Contraseña'), 'mala');
     await tocar(t, find.widgetWithText(FilledButton, 'Entrar'));
@@ -107,7 +119,7 @@ void main() {
   });
 
   testWidgets('crear cuenta pide nombre y contraseña de 8 caracteres', (t) async {
-    await abrir(t, prefs: {'onboarding_hecho': true, 'url_backend': 'http://pc:3000'});
+    await abrir(t);
     await tocar(t, find.text('Crear cuenta').first);
     expect(campo('Nombre'), findsOneWidget);
 
@@ -122,16 +134,19 @@ void main() {
     await t.enterText(campo('Contraseña'), 'secreta123');
     await tocar(t, find.widgetWithText(FilledButton, 'Crear cuenta'));
     expect(peticiones.single.path, '/api/auth/registro');
+    await tocar(t, find.text('Perfil'));
     expect(find.text('Beto'), findsOneWidget);
   });
 
   testWidgets('continuar sin cuenta no vuelve a preguntar al abrir', (t) async {
     final (ajustes, _) = await abrir(t);
     await tocar(t, find.text('Continuar sin cuenta'));
+    await tocar(t, find.text('Perfil'));
     expect(find.text('Sin cuenta'), findsOneWidget);
     expect(ajustes.sinCuenta, isTrue);
 
     await abrir(t, prefs: {'onboarding_hecho': true, 'sin_cuenta': true});
+    await tocar(t, find.text('Perfil'));
     expect(find.text('Sin cuenta'), findsOneWidget);
   });
 
@@ -141,6 +156,7 @@ void main() {
     await RepositorioSesion(almacen).guardar(s);
 
     await abrir(t, sesion: s, almacen: almacen);
+    await tocar(t, find.text('Perfil'));
     expect(find.text('ana@ejemplo.com'), findsOneWidget);
     await tocar(t, find.text('Cerrar sesión'));
     expect(find.text('Inicia sesión'), findsOneWidget);

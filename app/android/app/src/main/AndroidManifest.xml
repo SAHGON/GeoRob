@@ -13,7 +13,7 @@
     <!-- wifi_iot lo declara pero no hace falta -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:node="remove" />
     <application
-        android:label="Carrito Humedad"
+        android:label="ROMEX"
         android:usesCleartextTraffic="true"
         android:allowBackup="false"
         android:name="${applicationName}"

@@ -12,6 +12,7 @@ class SesionPantalla extends StatefulWidget {
   const SesionPantalla({
     super.key,
     required this.ajustes,
+    this.urlBackend,
     required this.crearCliente,
     required this.wifi,
     required this.alIniciar,
@@ -19,6 +20,7 @@ class SesionPantalla extends StatefulWidget {
   });
 
   final Ajustes ajustes;
+  final String? urlBackend;
   final ClienteBackend Function(String url) crearCliente;
   final WifiCarro wifi;
   final ValueChanged<Sesion> alIniciar;
@@ -30,7 +32,6 @@ class SesionPantalla extends StatefulWidget {
 
 class _SesionPantallaState extends State<SesionPantalla> {
   final _form = GlobalKey<FormState>();
-  late final _servidor = TextEditingController(text: widget.ajustes.urlBackend ?? '');
   final _nombre = TextEditingController();
   final _email = TextEditingController();
   final _clave = TextEditingController();
@@ -49,7 +50,6 @@ class _SesionPantallaState extends State<SesionPantalla> {
 
   @override
   void dispose() {
-    _servidor.dispose();
     _nombre.dispose();
     _email.dispose();
     _clave.dispose();
@@ -59,7 +59,11 @@ class _SesionPantallaState extends State<SesionPantalla> {
   Future<void> _enviar() async {
     FocusScope.of(context).unfocus();
     if (!(_form.currentState?.validate() ?? false)) return;
-    final url = normalizarUrlServidor(_servidor.text)!;
+    final url = normalizarUrlServidor(widget.urlBackend ?? '');
+    if (url == null) {
+      setState(() => _error = 'No se configuró BACKEND_URL en el archivo .env.');
+      return;
+    }
     setState(() {
       _enviando = true;
       _error = null;
@@ -73,7 +77,6 @@ class _SesionPantallaState extends State<SesionPantalla> {
               nombre: _nombre.text.trim(),
               clave: _clave.text,
             );
-      await widget.ajustes.guardarUrlBackend(url);
       await widget.ajustes.guardarSinCuenta(false);
       widget.alIniciar(Sesion(token: r.token, usuario: r.usuario));
     } on ErrorBackend catch (e) {
@@ -143,22 +146,6 @@ class _SesionPantallaState extends State<SesionPantalla> {
                             }),
                     ),
                     const SizedBox(height: 20),
-                    TextFormField(
-                      controller: _servidor,
-                      keyboardType: TextInputType.url,
-                      autocorrect: false,
-                      decoration: const InputDecoration(
-                        labelText: 'Servidor',
-                        hintText: 'http://192.168.1.50:3000',
-                        helperText: 'IP de la PC donde corre el backend',
-                        prefixIcon: Icon(Icons.dns_outlined),
-                        border: OutlineInputBorder(),
-                      ),
-                      validator: (t) => normalizarUrlServidor(t ?? '') == null
-                          ? 'Escribe la dirección del servidor'
-                          : null,
-                    ),
-                    const SizedBox(height: 12),
                     if (crear) ...[
                       TextFormField(
                         controller: _nombre,

@@ -121,7 +121,8 @@ class _PasoConexionState extends State<PasoConexion> {
   @override
   Widget build(BuildContext context) {
     return PasoBase(
-      icono: Icons.wifi,
+      icono: Icons.wifi_rounded,
+      etiqueta: 'CONEXIÓN OPCIONAL',
       titulo: 'Conecta el teléfono al carro',
       descripcion: widget.wifi.soportado
           ? 'Enciende el carro y elige la red "$ssidCarro". Puedes hacerlo ahora o después.'
@@ -131,11 +132,16 @@ class _PasoConexionState extends State<PasoConexion> {
         const SizedBox(height: 16),
         _pruebaConexion(context),
         if (widget.wifi.soportado) ...[
-          const SizedBox(height: 8),
-          const ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            title: Text('Conectar manualmente'),
-            children: [_InstruccionesManuales()],
+          const SizedBox(height: 12),
+          Card(
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
+            clipBehavior: Clip.antiAlias,
+            child: const ExpansionTile(
+              title: Text('Conectar manualmente'),
+              leading: Icon(Icons.help_outline_rounded),
+              childrenPadding: EdgeInsets.fromLTRB(16, 0, 16, 12),
+              children: [_InstruccionesManuales()],
+            ),
           ),
         ],
       ],
@@ -218,46 +224,57 @@ class _PasoConexionState extends State<PasoConexion> {
 
   Widget _pruebaConexion(BuildContext context) {
     final tema = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        TextField(
-          controller: widget.controladorIp,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(
-            labelText: 'Dirección del carro',
-            helperText: 'Normalmente 192.168.4.1',
-            border: OutlineInputBorder(),
-            prefixIcon: Icon(Icons.router),
-          ),
-          onSubmitted: (_) => _probar(),
-        ),
-        const SizedBox(height: 16),
-        FilledButton.tonalIcon(
-          onPressed: _prueba == _Prueba.probando ? null : _probar,
-          icon: _prueba == _Prueba.probando
-              ? const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.network_check),
-          label: Text(_prueba == _Prueba.probando ? 'Probando…' : 'Probar conexión'),
-        ),
-        if (_prueba == _Prueba.conectado || _prueba == _Prueba.error) ...[
-          const SizedBox(height: 16),
-          Card(
-            color: _prueba == _Prueba.conectado
-                ? tema.colorScheme.primaryContainer
-                : tema.colorScheme.errorContainer,
-            child: ListTile(
-              leading: Icon(
-                _prueba == _Prueba.conectado ? Icons.check_circle : Icons.error_outline,
-              ),
-              title: Text(_mensaje),
+    final esquema = tema.colorScheme;
+    return Card(
+      color: esquema.surfaceContainerLow,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Probar comunicación',
+              style: tema.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
             ),
-          ),
-        ],
-      ],
+            const SizedBox(height: 12),
+            TextField(
+              controller: widget.controladorIp,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Dirección del carro',
+                helperText: 'Normalmente 192.168.4.1',
+                prefixIcon: Icon(Icons.router_rounded),
+              ),
+              onSubmitted: (_) => _probar(),
+            ),
+            const SizedBox(height: 14),
+            FilledButton.tonalIcon(
+              onPressed: _prueba == _Prueba.probando ? null : _probar,
+              icon: _prueba == _Prueba.probando
+                  ? const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.network_check_rounded),
+              label: Text(_prueba == _Prueba.probando ? 'Probando…' : 'Probar conexión'),
+            ),
+            if (_prueba == _Prueba.conectado || _prueba == _Prueba.error) ...[
+              const SizedBox(height: 14),
+              Card(
+                color: _prueba == _Prueba.conectado
+                    ? esquema.primaryContainer
+                    : esquema.errorContainer,
+                child: ListTile(
+                  leading: Icon(
+                    _prueba == _Prueba.conectado ? Icons.check_circle : Icons.error_outline,
+                  ),
+                  title: Text(_mensaje),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

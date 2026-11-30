@@ -56,7 +56,7 @@ class _OnboardingPantallaState extends State<OnboardingPantalla> {
     setState(() => _paso = paso);
     _paginas.animateToPage(
       paso,
-      duration: const Duration(milliseconds: 300),
+      duration: const Duration(milliseconds: 320),
       curve: Curves.easeOutCubic,
     );
   }
@@ -79,11 +79,62 @@ class _OnboardingPantallaState extends State<OnboardingPantalla> {
 
   @override
   Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final esquema = tema.colorScheme;
     final ultimo = _paso == _totalPasos - 1;
+    final progreso = (_paso + 1) / _totalPasos;
+
     return Scaffold(
       body: SafeArea(
         child: Column(
           children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.eco_rounded, size: 20, color: esquema.primary),
+                          const SizedBox(width: 6),
+                          Text(
+                            'ROMEX',
+                            style: tema.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.2,
+                              color: esquema.primary,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const Spacer(),
+                      Text(
+                        'Paso ${_paso + 1} de $_totalPasos',
+                        style: tema.textTheme.labelMedium?.copyWith(
+                          color: esquema.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween<double>(end: progreso),
+                      duration: const Duration(milliseconds: 280),
+                      curve: Curves.easeOutCubic,
+                      builder: (context, valor, _) => LinearProgressIndicator(
+                        value: valor,
+                        minHeight: 6,
+                        backgroundColor: esquema.surfaceContainerHighest,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
             Expanded(
               child: PageView(
                 controller: _paginas,
@@ -104,25 +155,53 @@ class _OnboardingPantallaState extends State<OnboardingPantalla> {
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-              child: Row(
+            Container(
+              decoration: BoxDecoration(
+                color: esquema.surface,
+                border: Border(top: BorderSide(color: esquema.outlineVariant.withValues(alpha: 0.6))),
+              ),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  SizedBox(
-                    width: 96,
-                    child: _paso > 0
-                        ? TextButton(onPressed: () => _irA(_paso - 1), child: const Text('Atrás'))
-                        : null,
-                  ),
-                  Expanded(
-                    child: _Puntos(total: _totalPasos, actual: _paso),
-                  ),
-                  SizedBox(
-                    width: 112,
-                    child: FilledButton(
-                      onPressed: _puedeAvanzar && !_guardando ? _siguiente : null,
-                      child: Text(ultimo ? 'Empezar' : 'Siguiente'),
-                    ),
+                  _Puntos(total: _totalPasos, actual: _paso),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      if (_paso > 0) ...[
+                        OutlinedButton.icon(
+                          onPressed: () => _irA(_paso - 1),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                          ),
+                          icon: const Icon(Icons.arrow_back, size: 18),
+                          label: const Text('Atrás'),
+                        ),
+                        const SizedBox(width: 12),
+                      ],
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: _puedeAvanzar && !_guardando ? _siguiente : null,
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  ultimo ? 'Empezar' : 'Siguiente',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Icon(ultimo ? Icons.check : Icons.arrow_forward, size: 18),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -152,10 +231,10 @@ class _Puntos extends StatelessWidget {
             AnimatedContainer(
               duration: const Duration(milliseconds: 250),
               margin: const EdgeInsets.symmetric(horizontal: 4),
-              width: i == actual ? 20 : 8,
+              width: i == actual ? 22 : 8,
               height: 8,
               decoration: BoxDecoration(
-                color: i == actual ? esquema.primary : esquema.outlineVariant,
+                color: i <= actual ? esquema.primary : esquema.outlineVariant,
                 borderRadius: BorderRadius.circular(4),
               ),
             ),

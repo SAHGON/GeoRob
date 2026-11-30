@@ -58,7 +58,8 @@ void main() {
     );
 
     // 1. Bienvenida
-    expect(find.text('Bienvenido a Carrito Humedad'), findsOneWidget);
+    expect(find.text('Bienvenido a ROMEX'), findsOneWidget);
+    expect(find.text('ROMEX'), findsOneWidget);
     expect(find.text('Atrás'), findsNothing);
     await tocarSiguiente(t);
 
@@ -141,12 +142,33 @@ void main() {
       CarritoApp(ajustes: ajustes, repositorioSesion: repoMemoria(), fabricaCliente: clienteFalso),
     );
     await t.pumpAndSettle();
+    await tocar(t, find.text('Perfil'));
     expect(find.text('10.0.0.7'), findsOneWidget);
 
-    await t.tap(find.text('Repetir bienvenida'));
-    await t.pumpAndSettle();
-    expect(find.text('Bienvenido a Carrito Humedad'), findsOneWidget);
+    await tocar(t, find.text('Repetir bienvenida'));
+    expect(find.text('Bienvenido a ROMEX'), findsOneWidget);
     expect(ajustes.onboardingHecho, isFalse);
+  });
+
+  testWidgets('las plantillas rápidas actualizan los campos de la zona', (t) async {
+    tamanoTelefono(t);
+    final ajustes = await ajustesConValores({});
+    await t.pumpWidget(
+      CarritoApp(ajustes: ajustes, repositorioSesion: repoMemoria(), fabricaCliente: clienteFalso),
+    );
+    await tocarSiguiente(t);
+    await tocarSiguiente(t);
+    await tocar(t, find.byType(CheckboxListTile));
+    await tocarSiguiente(t);
+
+    await tocar(t, find.text('Pequeña · 2×2 m'));
+    expect(find.text('16 celdas'), findsOneWidget);
+    await t.tap(find.text('Empezar'));
+    await t.pumpAndSettle();
+    expect(ajustes.zona.anchoM, 2);
+    expect(ajustes.zona.largoM, 2);
+    expect(ajustes.zona.columnas, 4);
+    expect(ajustes.zona.filas, 4);
   });
 
   group('validación de la zona', () {
