@@ -68,6 +68,33 @@ class ClienteBackend {
   Future<RespuestaSesion> iniciarSesion({required String email, required String clave}) =>
       _sesion('/api/auth/login', {'email': email, 'clave': clave});
 
+  /// Crea o confirma un recorrido en el servidor (idempotente por [uuid]).
+  Future<void> crearRecorrido({
+    required String token,
+    required String uuid,
+    String? nombre,
+    required String inicio,
+  }) async {
+    await _post(
+      '/api/recorridos',
+      {'uuid': uuid, 'nombre': nombre, 'inicio': inicio},
+      token: token,
+    );
+  }
+
+  /// Sube un lote de lecturas (máximo 1000). El backend ignora duplicados por `id_local`.
+  Future<({int insertadas, int duplicadas})> subirLecturas({
+    required String token,
+    required String uuid,
+    required List<Map<String, dynamic>> lecturas,
+  }) async {
+    final j = await _post('/api/recorridos/$uuid/lecturas', lecturas, token: token);
+    return (
+      insertadas: (j['insertadas'] as num?)?.toInt() ?? 0,
+      duplicadas: (j['duplicadas'] as num?)?.toInt() ?? 0,
+    );
+  }
+
   Future<RespuestaSesion> _sesion(String ruta, Map<String, String> cuerpo) async {
     final j = await _post(ruta, cuerpo);
     return RespuestaSesion(

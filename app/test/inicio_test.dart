@@ -186,4 +186,39 @@ void main() {
     await tocar(t, find.text('Desconectar'));
     expect(find.text('Sin conexión'), findsOneWidget);
   });
+
+  testWidgets('Perfil permite editar IP, zona y enviar POST /config al carro', (t) async {
+    Map<String, dynamic>? configEnviada;
+    ClienteCarro mock(String ip) => ClienteCarro(
+      ip: ip,
+      cliente: MockClient((req) async {
+        if (req.url.path == '/config') {
+          configEnviada = jsonDecode(req.body) as Map<String, dynamic>;
+          return http.Response('{"ok":true}', 200);
+        }
+        return http.Response('{}', 404);
+      }),
+    );
+
+    await abrirHome(t, fabricaCliente: mock);
+    await tocar(t, find.descendant(of: find.byType(NavigationBar), matching: find.text('Perfil')));
+
+    // Editar IP del carro
+    await tocar(t, find.text('Carro'));
+    await t.enterText(find.byType(TextField), '192.168.4.99');
+    await tocar(t, find.text('Guardar'));
+    expect(find.text('192.168.4.99'), findsOneWidget);
+
+    // Editar Zona
+    await tocar(t, find.text('Zona'));
+    await t.enterText(find.widgetWithText(TextFormField, 'Ancho (m)'), '5');
+    await t.enterText(find.widgetWithText(TextFormField, 'Columnas'), '10');
+    await tocar(t, find.text('Guardar'));
+    expect(find.textContaining('5 × 3 m · cuadrícula 10×6'), findsOneWidget);
+
+    // Enviar configuración del carro
+    await tocar(t, find.text('Aplicar al carro'));
+    expect(configEnviada, {'vel': 55, 'distStop': 18, 'tramoMs': 3000});
+    expect(find.text('Parámetros aplicados al carro.'), findsOneWidget);
+  });
 }

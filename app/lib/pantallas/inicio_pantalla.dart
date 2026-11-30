@@ -6,15 +6,18 @@ import 'package:flutter/material.dart';
 import '../logica/mapa_zona.dart';
 import '../logica/riesgo_plaga.dart';
 import '../servicios/ajustes.dart';
+import '../servicios/cliente_backend.dart';
 import '../servicios/cliente_carro.dart';
+import '../servicios/recorridos.dart';
 import '../servicios/sesion.dart';
 import '../servicios/wifi_carro.dart';
+import '../widgets/ajustes_perfil.dart';
 import '../widgets/controles_carro.dart';
 import '../widgets/mapa_calor_zona.dart';
 import '../widgets/tarjeta_riesgo_plaga.dart';
 
 /// Pantalla principal de ROMEX con navegación inferior por pestañas:
-/// Mapa, Plagas, Control y Perfil.
+/// Mapa, Plagas, Control, Historial y Perfil.
 class InicioPantalla extends StatefulWidget {
   const InicioPantalla({
     super.key,
@@ -22,6 +25,7 @@ class InicioPantalla extends StatefulWidget {
     this.urlBackend,
     required this.sesion,
     this.crearCliente,
+    this.crearBackend,
     this.wifi,
     required this.alIniciarSesion,
     required this.alCerrarSesion,
@@ -32,6 +36,7 @@ class InicioPantalla extends StatefulWidget {
   final String? urlBackend;
   final Sesion? sesion;
   final ClienteCarro Function(String ip)? crearCliente;
+  final ClienteBackend Function(String url)? crearBackend;
   final WifiCarro? wifi;
   final VoidCallback alIniciarSesion;
   final VoidCallback alCerrarSesion;
@@ -44,6 +49,13 @@ class InicioPantalla extends StatefulWidget {
 class _InicioPantallaState extends State<InicioPantalla> {
   int _pestana = 0;
 
+  late final RepositorioRecorridos _repoRecorridos = widget.ajustes.crearRepositorioRecorridos();
+  List<RecorridoLocal> _recorridos = [];
+  String? _recorridoActivoUuid;
+  bool _sincronizando = false;
+  String? _mensajeSync;
+  bool _errorSync = false;
+
   ClienteCarro? _cliente;
   Timer? _sondeo;
   bool _consultando = false;
@@ -55,10 +67,136 @@ class _InicioPantallaState extends State<InicioPantalla> {
   EstadoCarro? _estado;
   String? _bootIdActual;
   int _ultimoIdLectura = 0;
-  final List<LecturaCarro> _lecturas = [];
 
   CapaMapa _capa = CapaMapa.humedad;
   (int col, int fila)? _celdaSeleccionada;
+
+  late int _vel = widget.ajustes.velCarro;
+  late int _distStop = widget.ajustes.distStopCarro;
+  late int _tramoMs = widget.ajustes.tramoMsCarro;
+  bool _enviandoConfig = false;
+  String? _mensajeConfig;
+  bool _errorConfig = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _recorridos = _repoRecorridos.cargar();
+    if (_recorridos.isNotEmpty) {
+      _recorridoActivoUuid = _recorridos.first.uuid;
+      final lecturas = _recorridos.first.lecturas;
+      if (lecturas.isNotEmpty) {
+        _ultimoIdLectura = lecturas.map((e) => e.idLocal).reduce(math.max);
+      }
+    }
+  }
+
+  RecorridoLocal? get _recorridoActivo {
+    if (_recorridoActivoUuid == null) return null;
+    for (final r in _recorridos) {
+      if (r.uuid == _recorridoActivoUuid) return r;
+    }
+    return null;
+  }
+
+  List<LecturaCarro> get _lecturasActivas =>
+      (_recorridoActivo?.lecturas ?? const []).map((l) => l.aLecturaCarro()).toList();
+
+  void _iniciarNuevoRecorrido({String? nombre}) {
+    final nuevo = RecorridoLocal.nuevo(nombre: nombre);
+    setState(() {
+      _recorridos = [nuevo, ..._recorridos];
+      _recorridoActivoUuid = nuevo.uuid;
+      _ultimoIdLectura = 0;
+      _celdaSeleccionada = null;
+    });
+    _repoRecorridos.guardar(_recorridos);
+  }
+
+  void _agregarLecturasAlActivo(List<LecturaCarro> nuevas, {String? nombreSiNuevo}) {
+    if (nuevas.isEmpty) return;
+    if (_recorridoActivo == null) {
+      final nuevo = RecorridoLocal.nuevo(nombre: nombreSiNuevo);
+      _recorridos = [nuevo, ..._recorridos];
+      _recorridoActivoUuid = nuevo.uuid;
+    }
+    final idx = _recorridos.indexWhere((r) => r.uuid == _recorridoActivoUuid);
+    if (idx < 0) return;
+    final actual = _recorridos[idx];
+    final existentes = actual.lecturas.map((e) => e.idLocal).toSet();
+    final agregadas = [
+      for (final l in nuevas)
+        if (!existentes.contains(l.id)) LecturaGuardada.desdeCarro(l),
+    ];
+    if (agregadas.isEmpty) return;
+    final actualizado = actual.copiar(lecturas: [...actual.lecturas, ...agregadas]);
+    _recorridos = List<RecorridoLocal>.from(_recorridos)..[idx] = actualizado;
+    _ultimoIdLectura = actualizado.lecturas.map((e) => e.idLocal).reduce(math.max);
+    _repoRecorridos.guardar(_recorridos);
+  }
+
+  Future<void> _sincronizarAhora() async {
+    final sesion = widget.sesion;
+    final url = normalizarUrlServidor(widget.urlBackend ?? '');
+    if (sesion == null) {
+      widget.alIniciarSesion();
+      return;
+    }
+    if (url == null) {
+      setState(() {
+        _errorSync = true;
+        _mensajeSync = 'Configura BACKEND_URL en app/.env para sincronizar.';
+      });
+      return;
+    }
+    // Antes de hablar con el backend soltamos la red del carro (regla de Claude.md).
+    if (_conectado) _detenerConexion();
+    await widget.wifi?.usarRedDelCarro(false);
+
+    setState(() {
+      _sincronizando = true;
+      _mensajeSync = null;
+      _errorSync = false;
+    });
+
+    final backend = widget.crearBackend?.call(url) ?? ClienteBackend(urlBase: url);
+    try {
+      final (actualizados, res) = await _repoRecorridos.sincronizar(
+        actuales: _recorridos,
+        cliente: backend,
+        token: sesion.token,
+      );
+      if (!mounted) return;
+      setState(() {
+        _recorridos = actualizados;
+        if (res.error != null) {
+          _errorSync = true;
+          _mensajeSync = res.error;
+        } else if (res.recorridosSubidos == 0 && res.lecturasSubidas == 0) {
+          _errorSync = false;
+          _mensajeSync = 'Todos tus recorridos ya estaban sincronizados.';
+        } else {
+          _errorSync = false;
+          _mensajeSync =
+              'Sincronizado: ${res.lecturasSubidas} lecturas subidas al servidor.';
+        }
+      });
+    } finally {
+      backend.cerrar();
+      if (mounted) setState(() => _sincronizando = false);
+    }
+  }
+
+  void _eliminarRecorrido(String uuid) {
+    setState(() {
+      _recorridos = _recorridos.where((r) => r.uuid != uuid).toList();
+      if (_recorridoActivoUuid == uuid) {
+        _recorridoActivoUuid = _recorridos.isNotEmpty ? _recorridos.first.uuid : null;
+        _celdaSeleccionada = null;
+      }
+    });
+    _repoRecorridos.guardar(_recorridos);
+  }
 
   @override
   void dispose() {
@@ -75,7 +213,6 @@ class _InicioPantallaState extends State<InicioPantalla> {
     setState(() {
       _modoDemo = false;
       _errorCarro = null;
-      _lecturas.clear();
       _ultimoIdLectura = 0;
       _bootIdActual = null;
       _celdaSeleccionada = null;
@@ -97,9 +234,10 @@ class _InicioPantallaState extends State<InicioPantalla> {
     _consultando = true;
     try {
       final est = await _cliente!.estado();
-      if (_bootIdActual != null && est.bootId.isNotEmpty && est.bootId != _bootIdActual) {
-        _lecturas.clear();
-        _ultimoIdLectura = 0;
+      final cambioBoot =
+          _bootIdActual != null && est.bootId.isNotEmpty && est.bootId != _bootIdActual;
+      if (cambioBoot) {
+        _iniciarNuevoRecorrido();
       }
       _bootIdActual = est.bootId;
       final nuevas = await _cliente!.lecturas(desde: _ultimoIdLectura);
@@ -109,8 +247,7 @@ class _InicioPantallaState extends State<InicioPantalla> {
         _errorCarro = null;
         _estado = est;
         if (nuevas.isNotEmpty) {
-          _lecturas.addAll(nuevas);
-          _ultimoIdLectura = nuevas.map((e) => e.id).reduce(math.max);
+          _agregarLecturasAlActivo(nuevas);
         }
       });
     } on ErrorCarro catch (e) {
@@ -144,14 +281,14 @@ class _InicioPantallaState extends State<InicioPantalla> {
     final z = widget.ajustes.zona;
     final lecturasDemo = _generarLecturasDemo(z);
     final ultima = lecturasDemo.last;
+    final demo = RecorridoLocal.nuevo(nombre: 'Recorrido demo');
     setState(() {
       _modoDemo = true;
       _conectado = false;
       _errorCarro = null;
-      _lecturas
-        ..clear()
-        ..addAll(lecturasDemo);
-      _ultimoIdLectura = ultima.id;
+      _recorridos = [demo, ..._recorridos];
+      _recorridoActivoUuid = demo.uuid;
+      _agregarLecturasAlActivo(lecturasDemo);
       _celdaSeleccionada = null;
       _estado = EstadoCarro(
         ts: ultima.ts,
@@ -239,8 +376,7 @@ class _InicioPantallaState extends State<InicioPantalla> {
     final nuevoId = _ultimoIdLectura + 1;
     final nueva = LecturaCarro(id: nuevoId, ts: e.ts + 1000, x: x, y: y, humedad: h, temp: t);
     setState(() {
-      _ultimoIdLectura = nuevoId;
-      if (cmd != 'parar') _lecturas.add(nueva);
+      if (cmd != 'parar') _agregarLecturasAlActivo([nueva]);
       _estado = EstadoCarro(
         ts: nueva.ts,
         bootId: e.bootId,
@@ -378,6 +514,221 @@ class _InicioPantallaState extends State<InicioPantalla> {
     );
   }
 
+  Widget _pestanaHistorial() {
+    final tema = Theme.of(context);
+    final esquema = tema.colorScheme;
+    final totalPendientes = _recorridos.fold<int>(0, (s, r) => s + r.pendientes);
+    final tieneSesion = widget.sesion != null;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Card(
+            color: esquema.surfaceContainerLow,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.cloud_upload_outlined, color: esquema.primary, size: 22),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Sincronización con servidor',
+                          style: tema.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    totalPendientes > 0
+                        ? '$totalPendientes ${totalPendientes == 1 ? 'lectura pendiente' : 'lecturas pendientes'} de subir.'
+                        : _recorridos.isEmpty
+                        ? 'Aún no hay recorridos guardados en este teléfono.'
+                        : 'Todas tus lecturas están sincronizadas.',
+                    style: tema.textTheme.bodyMedium?.copyWith(color: esquema.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: _sincronizando ? null : _sincronizarAhora,
+                          icon: _sincronizando
+                              ? const SizedBox.square(
+                                  dimension: 18,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : Icon(
+                                  tieneSesion ? Icons.sync_rounded : Icons.login_rounded,
+                                  size: 18,
+                                ),
+                          label: Text(
+                            _sincronizando
+                                ? 'Sincronizando…'
+                                : tieneSesion
+                                ? 'Sincronizar ahora'
+                                : 'Iniciar sesión para subir',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      OutlinedButton.icon(
+                        onPressed: () => _iniciarNuevoRecorrido(),
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: const Text('Nuevo'),
+                      ),
+                    ],
+                  ),
+                  if (_mensajeSync != null) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: _errorSync
+                            ? esquema.errorContainer
+                            : esquema.primaryContainer.withValues(alpha: 0.6),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        _mensajeSync!,
+                        style: tema.textTheme.bodySmall?.copyWith(
+                          color: _errorSync
+                              ? esquema.onErrorContainer
+                              : esquema.onPrimaryContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (_recorridos.isEmpty)
+            Card(
+              color: esquema.surfaceContainerLow,
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  children: [
+                    Icon(Icons.history_rounded, size: 36, color: esquema.onSurfaceVariant),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Sin recorridos guardados',
+                      style: tema.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Conecta el carro o usa el Modo demo para registrar tu primer recorrido.',
+                      style: tema.textTheme.bodySmall?.copyWith(color: esquema.onSurfaceVariant),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            for (final r in _recorridos) ...[
+              Card(
+                color: r.uuid == _recorridoActivoUuid
+                    ? esquema.primaryContainer.withValues(alpha: 0.35)
+                    : esquema.surfaceContainerLow,
+                child: ListTile(
+                  leading: Icon(
+                    r.necesitaSincronizar
+                        ? Icons.cloud_queue_rounded
+                        : Icons.cloud_done_rounded,
+                    color: r.necesitaSincronizar ? esquema.tertiary : const Color(0xFF2E7D32),
+                  ),
+                  title: Text(
+                    r.nombre,
+                    style: tema.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    '${r.lecturas.length} lecturas · '
+                    '${r.necesitaSincronizar ? '${r.pendientes} pendientes' : 'Sincronizado'}',
+                  ),
+                  trailing: IconButton(
+                    tooltip: 'Eliminar recorrido',
+                    onPressed: () => _eliminarRecorrido(r.uuid),
+                    icon: const Icon(Icons.delete_outline_rounded),
+                  ),
+                  onTap: () => setState(() {
+                    _recorridoActivoUuid = r.uuid;
+                    _celdaSeleccionada = null;
+                    _pestana = 0;
+                  }),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _editarIp() async {
+    final nueva = await mostrarDialogoEditarIp(context, widget.ajustes.ipCarro);
+    if (nueva == null || !mounted) return;
+    await widget.ajustes.guardarIp(nueva);
+    if (_conectado) _detenerConexion();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _editarZona() async {
+    final nueva = await mostrarDialogoEditarZona(context, widget.ajustes.zona);
+    if (nueva == null || !mounted) return;
+    await widget.ajustes.guardarZona(nueva);
+    if (mounted) setState(() => _celdaSeleccionada = null);
+  }
+
+  Future<void> _aplicarConfigCarro() async {
+    await widget.ajustes.guardarConfigCarro(
+      vel: _vel,
+      distStop: _distStop,
+      tramoMs: _tramoMs,
+    );
+    if (_modoDemo) {
+      setState(() {
+        _errorConfig = false;
+        _mensajeConfig = 'Parámetros guardados (modo demo).';
+      });
+      return;
+    }
+    setState(() {
+      _enviandoConfig = true;
+      _mensajeConfig = null;
+      _errorConfig = false;
+    });
+    final temporal = _cliente == null;
+    final c = _cliente ?? _nuevoCliente();
+    try {
+      await c.configurar(vel: _vel, distStop: _distStop, tramoMs: _tramoMs);
+      if (!mounted) return;
+      setState(() {
+        _errorConfig = false;
+        _mensajeConfig = 'Parámetros aplicados al carro.';
+      });
+    } on ErrorCarro catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorConfig = true;
+        _mensajeConfig = 'Guardado en el teléfono, pero no se pudo enviar al carro: ${e.mensaje}';
+      });
+    } finally {
+      if (temporal) c.cerrar();
+      if (mounted) setState(() => _enviandoConfig = false);
+    }
+  }
+
   Widget _pestanaPerfil() {
     final z = widget.ajustes.zona;
     final s = widget.sesion;
@@ -414,6 +765,8 @@ class _InicioPantallaState extends State<InicioPantalla> {
                   leading: const Icon(Icons.wifi),
                   title: const Text('Carro'),
                   subtitle: Text(widget.ajustes.ipCarro),
+                  trailing: const Icon(Icons.edit_outlined, size: 20),
+                  onTap: _editarIp,
                 ),
                 ListTile(
                   leading: const Icon(Icons.grid_on),
@@ -421,6 +774,8 @@ class _InicioPantallaState extends State<InicioPantalla> {
                   subtitle: Text(
                     '${_m(z.anchoM)} × ${_m(z.largoM)} m · cuadrícula ${z.columnas}×${z.filas}',
                   ),
+                  trailing: const Icon(Icons.edit_outlined, size: 20),
+                  onTap: _editarZona,
                 ),
                 if (widget.urlBackend != null)
                   ListTile(
@@ -430,6 +785,19 @@ class _InicioPantallaState extends State<InicioPantalla> {
                   ),
               ],
             ),
+          ),
+          const SizedBox(height: 12),
+          TarjetaConfigCarro(
+            vel: _vel,
+            distStop: _distStop,
+            tramoMs: _tramoMs,
+            enviando: _enviandoConfig,
+            mensaje: _mensajeConfig,
+            esError: _errorConfig,
+            alCambiarVel: (v) => setState(() => _vel = v),
+            alCambiarDistStop: (v) => setState(() => _distStop = v),
+            alCambiarTramoMs: (v) => setState(() => _tramoMs = v),
+            alEnviar: _aplicarConfigCarro,
           ),
           const SizedBox(height: 16),
           OutlinedButton.icon(
@@ -444,7 +812,7 @@ class _InicioPantallaState extends State<InicioPantalla> {
 
   @override
   Widget build(BuildContext context) {
-    final mapa = MapaZona.desdeLecturas(widget.ajustes.zona, _lecturas);
+    final mapa = MapaZona.desdeLecturas(widget.ajustes.zona, _lecturasActivas);
 
     return Scaffold(
       appBar: AppBar(
@@ -475,6 +843,7 @@ class _InicioPantallaState extends State<InicioPantalla> {
           _pestanaMapa(mapa),
           _pestanaPlagas(mapa),
           _pestanaControl(),
+          _pestanaHistorial(),
           _pestanaPerfil(),
         ],
       ),
@@ -496,6 +865,11 @@ class _InicioPantallaState extends State<InicioPantalla> {
             icon: Icon(Icons.gamepad_outlined),
             selectedIcon: Icon(Icons.gamepad_rounded),
             label: 'Control',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.history_outlined),
+            selectedIcon: Icon(Icons.history_rounded),
+            label: 'Historial',
           ),
           NavigationDestination(
             icon: Icon(Icons.person_outline_rounded),

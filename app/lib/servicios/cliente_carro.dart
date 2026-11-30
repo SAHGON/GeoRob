@@ -207,6 +207,13 @@ class ClienteCarro {
   /// Cambia el modo del carro: `auto` o `manual`.
   Future<void> cambiarModo(String modo) => _post('/mode', {'modo': modo});
 
+  /// Actualiza velocidad (% PWM), distancia de parada (cm) y tiempo por tramo (ms).
+  Future<void> configurar({
+    required int vel,
+    required int distStop,
+    required int tramoMs,
+  }) => _post('/config', {'vel': vel, 'distStop': distStop, 'tramoMs': tramoMs});
+
   Future<void> _post(String ruta, Map<String, Object> cuerpo) async {
     final uri = _uri(ruta);
     final res = await _ejecutar(

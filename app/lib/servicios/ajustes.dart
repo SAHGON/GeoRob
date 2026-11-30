@@ -1,5 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'recorridos.dart';
+
 /// Tamaño de la parcela y de la cuadrícula del mapa.
 class ConfigZona {
   const ConfigZona({
@@ -39,6 +41,13 @@ class Ajustes {
   static const _kColumnas = 'zona_columnas';
   static const _kFilas = 'zona_filas';
   static const _kSinCuenta = 'sin_cuenta';
+  static const _kVel = 'carro_vel';
+  static const _kDistStop = 'carro_dist_stop';
+  static const _kTramoMs = 'carro_tramo_ms';
+
+  static const velPorDefecto = 55;
+  static const distStopPorDefecto = 18;
+  static const tramoMsPorDefecto = 3000;
 
   final SharedPreferences _prefs;
 
@@ -62,6 +71,20 @@ class Ajustes {
   bool get sinCuenta => _prefs.getBool(_kSinCuenta) ?? false;
   Future<void> guardarSinCuenta(bool v) => _prefs.setBool(_kSinCuenta, v);
 
+  int get velCarro => _prefs.getInt(_kVel) ?? velPorDefecto;
+  int get distStopCarro => _prefs.getInt(_kDistStop) ?? distStopPorDefecto;
+  int get tramoMsCarro => _prefs.getInt(_kTramoMs) ?? tramoMsPorDefecto;
+
+  Future<void> guardarConfigCarro({
+    required int vel,
+    required int distStop,
+    required int tramoMs,
+  }) async {
+    await _prefs.setInt(_kVel, vel);
+    await _prefs.setInt(_kDistStop, distStop);
+    await _prefs.setInt(_kTramoMs, tramoMs);
+  }
+
   Future<void> guardarZona(ConfigZona z) async {
     await _prefs.setDouble(_kAncho, z.anchoM);
     await _prefs.setDouble(_kLargo, z.largoM);
@@ -72,4 +95,6 @@ class Ajustes {
   Future<void> completarOnboarding() => _prefs.setBool(_kOnboarding, true);
 
   Future<void> reiniciarOnboarding() => _prefs.setBool(_kOnboarding, false);
+
+  RepositorioRecorridos crearRepositorioRecorridos() => RepositorioRecorridos(_prefs);
 }
