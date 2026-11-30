@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'recorridos.dart';
@@ -44,6 +45,7 @@ class Ajustes {
   static const _kVel = 'carro_vel';
   static const _kDistStop = 'carro_dist_stop';
   static const _kTramoMs = 'carro_tramo_ms';
+  static const _kTema = 'tema_app';
 
   static const velPorDefecto = 55;
   static const distStopPorDefecto = 18;
@@ -95,6 +97,21 @@ class Ajustes {
   Future<void> completarOnboarding() => _prefs.setBool(_kOnboarding, true);
 
   Future<void> reiniciarOnboarding() => _prefs.setBool(_kOnboarding, false);
+
+  ThemeMode get tema => switch (_prefs.getString(_kTema)) {
+    'claro' => ThemeMode.light,
+    'oscuro' => ThemeMode.dark,
+    _ => ThemeMode.system,
+  };
+
+  Future<void> guardarTema(ThemeMode modo) => _prefs.setString(
+    _kTema,
+    switch (modo) {
+      ThemeMode.light => 'claro',
+      ThemeMode.dark => 'oscuro',
+      ThemeMode.system => 'sistema',
+    },
+  );
 
   RepositorioRecorridos crearRepositorioRecorridos() => RepositorioRecorridos(_prefs);
 }

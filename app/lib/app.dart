@@ -45,6 +45,12 @@ class _CarritoAppState extends State<CarritoApp> {
   late bool _mostrarOnboarding = !widget.ajustes.onboardingHecho;
   late Sesion? _sesion = widget.sesionInicial;
   late bool _pedirSesion = _sesion == null && !widget.ajustes.sinCuenta;
+  late ThemeMode _tema = widget.ajustes.tema;
+
+  Future<void> _cambiarTema(ThemeMode modo) async {
+    await widget.ajustes.guardarTema(modo);
+    setState(() => _tema = modo);
+  }
 
   ClienteCarro _crearCliente(String ip) => widget.fabricaCliente?.call(ip) ?? ClienteCarro(ip: ip);
 
@@ -99,6 +105,8 @@ class _CarritoAppState extends State<CarritoApp> {
       crearCliente: _crearCliente,
       crearBackend: _crearBackend,
       wifi: _wifi,
+      temaActual: _tema,
+      alCambiarTema: _cambiarTema,
       alIniciarSesion: () => setState(() => _pedirSesion = true),
       alCerrarSesion: _cerrarSesion,
       alRepetirOnboarding: _repetirOnboarding,
@@ -112,7 +120,7 @@ class _CarritoAppState extends State<CarritoApp> {
       debugShowCheckedModeBanner: false,
       theme: temaClaro(),
       darkTheme: temaOscuro(),
-      themeMode: ThemeMode.system,
+      themeMode: _tema,
       home: _pantalla(),
     );
   }

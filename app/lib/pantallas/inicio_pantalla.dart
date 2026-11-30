@@ -29,6 +29,8 @@ class InicioPantalla extends StatefulWidget {
     this.crearCliente,
     this.crearBackend,
     this.wifi,
+    this.temaActual = ThemeMode.system,
+    this.alCambiarTema,
     required this.alIniciarSesion,
     required this.alCerrarSesion,
     required this.alRepetirOnboarding,
@@ -40,6 +42,8 @@ class InicioPantalla extends StatefulWidget {
   final ClienteCarro Function(String ip)? crearCliente;
   final ClienteBackend Function(String url)? crearBackend;
   final WifiCarro? wifi;
+  final ThemeMode temaActual;
+  final ValueChanged<ThemeMode>? alCambiarTema;
   final VoidCallback alIniciarSesion;
   final VoidCallback alCerrarSesion;
   final VoidCallback alRepetirOnboarding;
@@ -676,47 +680,16 @@ class _InicioPantallaState extends State<InicioPantalla> {
             )
           else
             for (final r in _recorridos) ...[
-              Card(
-                color: r.uuid == _recorridoActivoUuid
-                    ? esquema.primaryContainer.withValues(alpha: 0.35)
-                    : esquema.surfaceContainerLow,
-                child: ListTile(
-                  leading: Icon(
-                    r.necesitaSincronizar
-                        ? Icons.cloud_queue_rounded
-                        : Icons.cloud_done_rounded,
-                    color: r.necesitaSincronizar ? esquema.tertiary : const Color(0xFF2E7D32),
-                  ),
-                  title: Text(
-                    r.nombre,
-                    style: tema.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Text(
-                    '${r.lecturas.length} lecturas · '
-                    '${r.necesitaSincronizar ? '${r.pendientes} pendientes' : 'Sincronizado'}',
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: 'Exportar CSV',
-                        onPressed: r.lecturas.isEmpty ? null : () => _exportarCsv(r),
-                        icon: const Icon(Icons.download_rounded),
-                      ),
-                      IconButton(
-                        tooltip: 'Eliminar recorrido',
-                        onPressed: () => _eliminarRecorrido(r.uuid),
-                        icon: const Icon(Icons.delete_outline_rounded),
-                      ),
-                    ],
-                  ),
-                  onTap: () => setState(() {
-                    _recorridoActivoUuid = r.uuid;
-                    _celdaSeleccionada = null;
-                    _pestana = 0;
-                  }),
-                ),
+              _TarjetaRecorridoHistorial(
+                recorrido: r,
+                activo: r.uuid == _recorridoActivoUuid,
+                alVerEnMapa: () => setState(() {
+                  _recorridoActivoUuid = r.uuid;
+                  _celdaSeleccionada = null;
+                  _pestana = 0;
+                }),
+                alExportarCsv: r.lecturas.isEmpty ? null : () => _exportarCsv(r),
+                alEliminar: () => _eliminarRecorrido(r.uuid),
               ),
               const SizedBox(height: 8),
             ],
@@ -849,6 +822,43 @@ class _InicioPantallaState extends State<InicioPantalla> {
             alCambiarTramoMs: (v) => setState(() => _tramoMs = v),
             alEnviar: _aplicarConfigCarro,
           ),
+          if (widget.alCambiarTema != null) ...[
+            const SizedBox(height: 12),
+            Card(
+              color: esquema.surfaceContainerLow,
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.palette_outlined, color: esquema.primary, size: 20),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Apariencia',
+                          style: Theme.of(
+                            context,
+                          ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    SegmentedButton<ThemeMode>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(value: ThemeMode.system, label: Text('Sistema')),
+                        ButtonSegment(value: ThemeMode.light, label: Text('Claro')),
+                        ButtonSegment(value: ThemeMode.dark, label: Text('Oscuro')),
+                      ],
+                      selected: {widget.temaActual},
+                      onSelectionChanged: (s) => widget.alCambiarTema?.call(s.first),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           OutlinedButton.icon(
             onPressed: widget.alRepetirOnboarding,
@@ -863,6 +873,14 @@ class _InicioPantallaState extends State<InicioPantalla> {
   @override
   Widget build(BuildContext context) {
     final mapa = MapaZona.desdeLecturas(widget.ajustes.zona, _lecturasActivas);
+    final totalPendientes = _recorridos.fold<int>(0, (s, r) => s + r.pendientes);
+    var alertasPlaga = 0;
+    for (final fila in mapa.celdas) {
+      for (final c in fila) {
+        final n = c.riesgo?.nivelRiesgo;
+        if (n == NivelRiesgo.alto || n == NivelRiesgo.critico) alertasPlaga++;
+      }
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -900,28 +918,44 @@ class _InicioPantallaState extends State<InicioPantalla> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: _pestana,
         onDestinationSelected: (i) => setState(() => _pestana = i),
-        destinations: const [
-          NavigationDestination(
+        destinations: [
+          const NavigationDestination(
             icon: Icon(Icons.map_outlined),
             selectedIcon: Icon(Icons.map_rounded),
             label: 'Mapa',
           ),
           NavigationDestination(
-            icon: Icon(Icons.bug_report_outlined),
-            selectedIcon: Icon(Icons.bug_report_rounded),
+            icon: Badge(
+              isLabelVisible: alertasPlaga > 0,
+              label: Text('$alertasPlaga'),
+              child: const Icon(Icons.bug_report_outlined),
+            ),
+            selectedIcon: Badge(
+              isLabelVisible: alertasPlaga > 0,
+              label: Text('$alertasPlaga'),
+              child: const Icon(Icons.bug_report_rounded),
+            ),
             label: 'Plagas',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.gamepad_outlined),
             selectedIcon: Icon(Icons.gamepad_rounded),
             label: 'Control',
           ),
           NavigationDestination(
-            icon: Icon(Icons.history_outlined),
-            selectedIcon: Icon(Icons.history_rounded),
+            icon: Badge(
+              isLabelVisible: totalPendientes > 0,
+              label: Text(totalPendientes > 99 ? '99+' : '$totalPendientes'),
+              child: const Icon(Icons.history_outlined),
+            ),
+            selectedIcon: Badge(
+              isLabelVisible: totalPendientes > 0,
+              label: Text(totalPendientes > 99 ? '99+' : '$totalPendientes'),
+              child: const Icon(Icons.history_rounded),
+            ),
             label: 'Historial',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.person_outline_rounded),
             selectedIcon: Icon(Icons.person_rounded),
             label: 'Perfil',
@@ -1160,16 +1194,13 @@ class _GuiaReglasPlagas extends StatelessWidget {
       color: esquema.surfaceContainerLow,
       clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
-        leading: Icon(Icons.menu_book_rounded, color: esquema.primary),
+        leading: Icon(Icons.menu_book_rounded, color: esquema.primary, size: 20),
+        visualDensity: VisualDensity.compact,
         title: Text(
           'Referencia climática',
           style: tema.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
         ),
-        subtitle: Text(
-          'Rangos de temperatura y humedad usados por ROMEX',
-          style: tema.textTheme.bodySmall?.copyWith(color: esquema.onSurfaceVariant),
-        ),
-        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
         children: [
           for (final (cond, rango, plagas, color) in filas)
             Padding(
@@ -1294,7 +1325,7 @@ class _BarraConexion extends StatelessWidget {
     return Card(
       color: esquema.surfaceContainerLow,
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1303,17 +1334,25 @@ class _BarraConexion extends StatelessWidget {
                 Expanded(
                   child: FilledButton.icon(
                     onPressed: conectado ? alDesconectar : alConectar,
-                    icon: Icon(conectado ? Icons.link_off_rounded : Icons.wifi_rounded, size: 18),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 42),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                    ),
+                    icon: Icon(conectado ? Icons.link_off_rounded : Icons.wifi_rounded, size: 17),
                     label: Text(
                       conectado ? 'Desconectar' : 'Conectar carro',
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 OutlinedButton.icon(
                   onPressed: alAlternarDemo,
-                  icon: Icon(modoDemo ? Icons.close_rounded : Icons.science_outlined, size: 18),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 42),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                  ),
+                  icon: Icon(modoDemo ? Icons.close_rounded : Icons.science_outlined, size: 17),
                   label: Text(modoDemo ? 'Salir demo' : 'Modo demo'),
                 ),
               ],
@@ -1436,17 +1475,17 @@ class _TarjetaMetrica extends StatelessWidget {
     return Card(
       color: alerta ? esquema.errorContainer : esquema.surfaceContainerLow,
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Row(
           children: [
             Container(
-              width: 38,
-              height: 38,
+              width: 34,
+              height: 34,
               decoration: BoxDecoration(
                 color: acento.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: Icon(icono, size: 20, color: acento),
+              child: Icon(icono, size: 18, color: acento),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -1563,3 +1602,151 @@ class _FilaCuenta extends StatelessWidget {
 String _inicial(String nombre) => nombre.trim().isEmpty ? '?' : nombre.trim()[0].toUpperCase();
 
 String _m(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
+
+/// Tarjeta visual de un recorrido en la pestaña Historial con promedio climático,
+/// badge de riesgo dominante y estado de sincronización.
+class _TarjetaRecorridoHistorial extends StatelessWidget {
+  const _TarjetaRecorridoHistorial({
+    required this.recorrido,
+    required this.activo,
+    required this.alVerEnMapa,
+    required this.alExportarCsv,
+    required this.alEliminar,
+  });
+
+  final RecorridoLocal recorrido;
+  final bool activo;
+  final VoidCallback alVerEnMapa;
+  final VoidCallback? alExportarCsv;
+  final VoidCallback alEliminar;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final esquema = tema.colorScheme;
+
+    double sumaH = 0;
+    int nH = 0;
+    double sumaT = 0;
+    int nT = 0;
+    for (final l in recorrido.lecturas) {
+      if (l.humedad != null) {
+        sumaH += l.humedad!;
+        nH++;
+      }
+      if (l.temp != null) {
+        sumaT += l.temp!;
+        nT++;
+      }
+    }
+    final promH = nH > 0 ? sumaH / nH : null;
+    final promT = nT > 0 ? sumaT / nT : null;
+    final analisis = (promH != null && promT != null)
+        ? analizarPlagas(temperatura: promT, humedad: promH)
+        : null;
+
+    final colorRiesgo = switch (analisis?.nivelRiesgo) {
+      NivelRiesgo.bajo => const Color(0xFF2E7D32),
+      NivelRiesgo.moderado => const Color(0xFFF57F17),
+      NivelRiesgo.alto => const Color(0xFFE65100),
+      NivelRiesgo.critico => const Color(0xFFC62828),
+      null => esquema.outline,
+    };
+
+    return Card(
+      color: activo
+          ? esquema.primaryContainer.withValues(alpha: 0.32)
+          : esquema.surfaceContainerLow,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: alVerEnMapa,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: colorRiesgo.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  recorrido.necesitaSincronizar
+                      ? Icons.cloud_queue_rounded
+                      : Icons.cloud_done_rounded,
+                  color: colorRiesgo,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      recorrido.nombre,
+                      style: tema.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (analisis != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: colorRiesgo.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              analisis.nivelRiesgo.etiqueta,
+                              style: tema.textTheme.labelSmall?.copyWith(
+                                color: colorRiesgo,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 10,
+                              ),
+                            ),
+                          ),
+                        if (promH != null && promT != null)
+                          Text(
+                            '${promH.round()}% · ${promT.toStringAsFixed(0)}°C',
+                            style: tema.textTheme.labelSmall?.copyWith(
+                              color: esquema.onSurfaceVariant,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        Text(
+                          '${recorrido.lecturas.length} lect. · '
+                          '${recorrido.necesitaSincronizar ? '${recorrido.pendientes} pendientes' : 'Sincronizado'}',
+                          style: tema.textTheme.labelSmall?.copyWith(
+                            color: esquema.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Exportar CSV',
+                visualDensity: VisualDensity.compact,
+                onPressed: alExportarCsv,
+                icon: const Icon(Icons.download_rounded, size: 20),
+              ),
+              IconButton(
+                tooltip: 'Eliminar recorrido',
+                visualDensity: VisualDensity.compact,
+                onPressed: alEliminar,
+                icon: const Icon(Icons.delete_outline_rounded, size: 20),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
