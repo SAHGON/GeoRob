@@ -1,95 +1,109 @@
-# Proyecto Robot Agrícola ESP32-S3 · Detector de Plagas en Cultivos
+# ROMEX — Carro Robot Agrícola de Mapa de Humedad y Riesgo de Plagas
 
-Sistema completo para monitoreo ambiental en zonas de cultivo, visualización de cámara en Base64, análisis de probabilidad de plagas por temperatura y humedad, y control de desplazamiento por metros (`5m adelante`, `2m derecha`).
+Sistema completo para monitoreo ambiental en zonas de cultivo con un **carro robot 4WD basado en ESP32**, aplicación móvil **ROMEX** en Flutter y backend **Hono + PostgreSQL**.
 
-## Hardware detectado en tus fotos y esquemático
-- **Microcontrolador**: Freenove ESP32-S3 WROOM N16R8 CAM (cámara `OV3660`, Wi-Fi + **Bluetooth Low Energy BLE 5.0**).
-- **Sensor de temperatura y humedad**: `DHT11` en `GPIO 47`.
-- **Sensor de proximidad**: `HC-SR04` (`TRIG` en `GPIO 14`, `ECHO` con divisor de voltaje en `GPIO 21`).
-- **Controlador de motores**: Puente H `L298N` (`IN1=1`, `IN2=2`, `IN3=42`, `IN4=41`) con chasis 4WD y reductor `LM2596` ajustado a `5.0 V`.
+El carro recorre la parcela por tramos esquivando obstáculos, mide humedad y temperatura del aire con un **DHT11**, y la app dibuja en tiempo real un mapa de calor de **humedad**, **temperatura** y **probabilidad estimada de plagas**.
 
-> **Nota técnica importante sobre Bluetooth en ESP32-S3:**  
-> El chip **ESP32-S3 solo soporta Bluetooth Low Energy (BLE)**, no Bluetooth Clásico (SPP). Por eso la app en Flutter utiliza `flutter_blue_plus` (BLE) y también incluye un **modo Bluetooth Simulado** conectado directamente al backend HonoJS para que puedas probar todo sin el robot conectado todavía.
-
----
-
-## Estructura del proyecto
-
-- `backend_hono/` — Backend en **HonoJS** + Base de datos JSON (`data/simulacion.json` y `data/db.json`) con 8 escenarios simulados reales en Base64, análisis de plagas y API REST.
-- `app_flutter/` — Aplicación móvil en **Flutter** con:
-  - **Cultivo**: Visor de cámara Base64, métricas de DHT11 (temperatura/humedad) y HC-SR04 (proximidad), y detector de probabilidad de plagas.
-  - **Mover**: Planificador visual de rutas por metros (ej. `5m adelante + 2m derecha`) con mapa 2D, entrada de texto natural y paro de emergencia.
-  - **Simulador**: Los 8 escenarios JSON con imágenes simuladas distintas, auto-simulación cada 4 s y sliders manuales para enviar `POST /api/telemetria`.
-  - **Conexión**: Selector entre **Bluetooth Simulado (HonoJS)** y **BLE Real (ESP32-S3)** + consola de tramas TX/RX.
-- `firmware_esp32s3/` — Sketch base `robot_cultivos_esp32s3.ino` listo para subir a la placa Freenove ESP32-S3 con tus pines exactos.
-
----
-
-## 1. Cómo iniciar el Backend (HonoJS)
-
-Requiere **Node.js 18+** o **Bun** (actualmente no detectados en esta PC).
-
-Con **Bun** (como comentaste que usaste antes):
-```bash
-cd backend_hono
-bun install
-bun run src/index.ts
+```
+ESP32 (carro) ──HTTP/JSON──▶ App ROMEX (Flutter) ──HTTP/JSON──▶ Backend Hono ──▶ PostgreSQL
+  WiFi AP 192.168.4.1              │                                              (Docker)
+                                   └─ guardado local + cola de sincronización + CSV
 ```
 
-Con **Node.js**:
+---
+
+## Estructura del repositorio
+
+- `hardware/esp32.ino` — Firmware del ESP32 DevKit (WiFi en modo AP `CarritoHumedad`, servidor HTTP/JSON, máquina de estados sin `delay()`, posición estimada y búfer circular de 500 lecturas).
+- `app/` — App móvil **ROMEX** en Flutter (Material 3, tema claro/oscuro, onboarding, sesión con `.env`, navegación inferior de 5 pestañas: **Mapa**, **Plagas**, **Control**, **Historial** y **Perfil**).
+- `backend/` — API REST en Hono + TypeScript estricto + PostgreSQL (cuentas con bcrypt/JWT y recorridos/lecturas idempotentes por usuario).
+- `tools/mock-server/` — Servidor HTTP simulado del carro en Node/TypeScript (cero dependencias) para probar la app sin encender el ESP32.
+- `docker-compose.yml` — Contenedor `postgres:16-alpine` en `127.0.0.1:5433`.
+
+---
+
+## Hardware (ESP32 DevKit 30 pines)
+
+| Componente | Detalle / Pines |
+| --- | --- |
+| **Microcontrolador** | ESP32 DevKit (ESP-WROOM-32, USB-C) |
+| **Motores 4WD + L298N** | `IN1=32`, `IN2=33` (izq.), `IN3=25`, `IN4=26` (der.), PWM 5 kHz 8 bits; `ENA`/`ENB` con jumper |
+| **HC-SR04 (obstáculos)** | `TRIG=18`, `ECHO=19` con divisor de voltaje `1 kΩ + 2 kΩ` (5 V → 3.3 V) |
+| **DHT11 (humedad/temp)** | `DATA=21` con pull-up de `10 kΩ` a `3V3` |
+| **Alimentación** | 2× 18650 en serie → L298N (`12V`/`GND`) + buck `LM2596` ajustado a `5.0 V` hacia `VIN` del ESP32 (**nunca conectar USB y buck al mismo tiempo**) |
+
+---
+
+## 1. Base de datos y Backend (`backend/`)
+
 ```bash
-cd backend_hono
+# 1. Copia .env.example como .env en la raíz y cambia las claves
+cp .env.example .env
+
+# 2. Levanta PostgreSQL (puerto 5433)
+docker compose up -d
+
+# 3. Inicia el backend Hono (puerto 3000)
+cd backend
 npm install
 npm run dev
 ```
 
-El servidor quedará escuchando en `http://0.0.0.0:3000`.
-
-### Endpoints principales
-- `POST /api/telemetria` — Endpoint para que el robot (o simulador) mande JSON:
-  ```json
-  {
-    "humedad": 32.0,
-    "temperatura": 33.2,
-    "sensor_proximidad": 74.0,
-    "camara": "<imagen_en_base64>",
-    "zona": "Zona B - Invernadero Sur"
-  }
-  ```
-- `GET /api/telemetria/actual` — Última lectura con análisis de plagas calculado.
-- `GET /api/simulacion/escenarios` — Devuelve los 8 escenarios distintos de `data/simulacion.json`.
-- `POST /api/simulacion/emitir` — Simula un `POST` del robot usando el siguiente escenario (o un `escenarioId`).
-- `POST /api/simulacion/auto` — Activa/desactiva simulación automática (`{ "activo": true, "intervaloMs": 4000 }`).
-- `GET /api/bluetooth/paquete-simulado` y `POST /api/bluetooth/ingesta` — Simulación e ingesta de paquetes recibidos por Bluetooth.
-- `POST /api/comandos/ruta` — Recibe rutas como `[{ "direccion": "adelante", "metros": 5 }, { "direccion": "derecha", "metros": 2 }]` y genera la trama `FWD:5.00;RIGHT:2.00`.
+Pruebas del backend: `cd backend && npm test`.
 
 ---
 
-## 2. Cómo iniciar la App móvil (Flutter)
-
-Requiere **Flutter SDK** instalado.
+## 2. App móvil ROMEX (`app/`)
 
 ```bash
-cd app_flutter
-flutter create --org com.escuela.agrobot .
+# 1. Configura la IP local de tu PC donde corre el backend
+cp app/.env.example app/.env
+# Edita app/.env -> BACKEND_URL=http://<IP_DE_TU_PC>:3000
+
+# 2. Ejecuta la app
+cd app
 flutter pub get
 flutter run
 ```
 
-> **Importante:** Al ejecutar `flutter create --org com.escuela.agrobot .`, **no** uses `--overwrite` para conservar `pubspec.yaml` y `lib/`. Luego agrega los permisos Bluetooth/Internet indicados en `app_flutter/CONFIGURACION_ANDROID_IOS.md`.
+Verificación: `cd app && flutter analyze && flutter test`.
 
-### Conexión desde teléfono físico vs emulador
-- **Emulador Android**: Usa `http://10.0.2.2:3000` (ya viene por defecto).
-- **Teléfono físico por Wi-Fi**: Abre la pestaña **Conexión** en la app y coloca la IP local de tu computadora (ejemplo `http://192.168.1.50:3000`, obtenida con `ipconfig` en Windows).
+### Pantallas principales
+- **Onboarding:** portada visual ROMEX, escaneo/conexión WiFi a `CarritoHumedad`, aviso de estimación de plagas y tamaño de parcela con plantillas rápidas.
+- **Mapa:** cuadrícula interactiva con capas **Humedad**, **Temp.** y **Plagas**, zoom táctil, trayectoria suave y marcador animado del robot.
+- **Plagas:** barra proporcional de riesgo, contadores tocables para saltar a celdas críticas, medidor circular y recomendaciones desplegables.
+- **Control:** mini-mapa radar en vivo, selector **Automático / Manual**, cruceta con vibración háptica y alerta de obstáculo cercano.
+- **Historial:** guardado local automático, sincronización idempotente por lotes hacia el backend y exportación a **CSV**.
+- **Perfil:** cuenta, edición de IP del carro y tamaño de zona, sliders de calibración (`POST /config`) y selector de tema (**Sistema / Claro / Oscuro**).
 
 ---
 
-## 3. Reglas del analizador de plagas (Temperatura + Humedad)
+## 3. Probar sin hardware (`tools/mock-server/`)
+
+```bash
+cd tools/mock-server
+npm start
+```
+
+Escucha en `http://0.0.0.0:8080`. En la app ve a **Perfil → Carro**, escribe `<IP_DE_TU_PC>:8080` (o `10.0.2.2:8080` en emulador Android) y toca **Conectar carro**.
+
+Pruebas del simulador: `cd tools/mock-server && npm test`.
+
+---
+
+## 4. Reglas del analizador de plagas (estimación de apoyo)
+
+Implementado como función pura en `app/lib/logica/riesgo_plaga.dart` calculando siempre sobre **promedios por celda** (marca *"Pocas lecturas"* si hay `< 3`):
 
 | Condición climática | Rango | Plagas más probables |
-|---|---|---|
-| **Cálido y seco** | `25 °C - 35 °C+`, Humedad `< 55%` | Araña roja, Mosca blanca, Trips, Pulgones |
-| **Templado + Alta humedad** | `18 °C - 25 °C`, Humedad `>= 65%` | Mildiu, Cenicilla (oídio), Roya, Botrytis (moho gris) |
-| **Cálido y húmedo** | `> 25 °C`, Humedad `>= 65%` | Riesgo mixto crítico: Botrytis/Mildiu + Mosca blanca/Pulgones |
-| **Frío / Cambios bruscos** | `< 18 °C` (con humedad `>= 65%`) | Estrés térmico, Enfermedades radiculares, Babosas y caracoles |
-| **Óptimo** | `18 °C - 25 °C`, `45% - 64%` | Riesgo mínimo (monitoreo rutinario) |
+| --- | --- | --- |
+| **Cálido y seco** | `≥ 25 °C`, `HR < 55 %` | Araña roja, mosca blanca, trips, pulgones |
+| **Templado y húmedo** | `18–25 °C`, `HR ≥ 65 %` | Mildiu, cenicilla (oídio), botrytis, roya |
+| **Cálido y húmedo** | `> 25 °C`, `HR ≥ 65 %` | Riesgo mixto: botrytis/mildiu + mosca blanca/pulgones |
+| **Cálido, humedad moderada** | `> 25 °C`, `HR 55–64 %` | Mosca blanca, pulgones, trips |
+| **Frío y húmedo** | `< 18 °C`, `HR ≥ 65 %` | Babosas, pudrición de raíz (si `HR < 65 %`: estrés térmico) |
+| **Templado y seco** | `18–25 °C`, `HR < 45 %` | Trips y araña roja (preventivo) |
+| **Óptimo** | `18–25 °C`, `HR 45–64 %` | Riesgo mínimo |
+
+Niveles: `BAJO < 35`, `MODERADO < 65`, `ALTO < 85`, `CRÍTICO ≥ 85`.  
+*Nota: es una estimación de apoyo basada en humedad y temperatura del aire, no un diagnóstico agronómico.*

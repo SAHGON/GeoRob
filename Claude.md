@@ -128,18 +128,17 @@ Tablas: `usuarios (id, email único en minúsculas, nombre, hash_clave, creado_e
 - Comandos: `docker compose up -d`, `docker compose ps`, `docker compose exec postgres psql -U carrito -d carrito_humedad`.
 - `docker compose down` conserva los datos; `docker compose down -v` **borra** la base (pedir confirmación antes de usarlo).
 
-## App móvil: pantallas
+## App móvil: ROMEX (`app/`)
 
-0. **Onboarding (solo la primera vez):** bienvenida → conectar a la red del carro (lista de redes cercanas con `wifi_scan`, el carro destacado arriba; al tocarla se conecta con `wifi_iot` usando la clave del carro y `forceWifiUsage(true)` para que el tráfico de la app vaya por esa red; luego prueba `GET /` sola. En iOS no se pueden listar redes: instrucciones manuales. Todo el paso es opcional) → aviso de plagas (obligatorio aceptar) → tamaño de la zona (ancho/largo en m, columnas/filas). Se guarda en `shared_preferences`; se puede repetir desde el inicio.
-0. **Sesión (después del onboarding):** iniciar sesión o crear cuenta (servidor, correo, contraseña) o **continuar sin cuenta** (los datos quedan en el teléfono; no se vuelve a preguntar). Token en `flutter_secure_storage`. Antes de hablar con el backend la app suelta la red del carro (`usarRedDelCarro(false)`), porque con `forceWifiUsage(true)` todo su tráfico iría a la red sin internet. No se pueden usar carro y backend a la vez: la sincronización se hará cuando el teléfono no esté atado al carro.
-1. **Mapa:** cuadrícula configurable (por defecto 8×6) coloreada de seco (ocre) a húmedo (azul) según el **promedio** de humedad de cada celda, con la posición del carro. Tocar una celda muestra promedio, número de lecturas y riesgo de plaga de esa celda.
-2. **Lectura actual:** humedad, temperatura, distancia al obstáculo y modo.
-3. **Riesgo de plaga:** nivel, probabilidad general, condición climática, plagas probables con motivo y recomendaciones (para la celda elegida o para todo el recorrido).
-4. **Controles:** adelante, atrás, izquierda, derecha, parar, y interruptor auto/manual.
-5. **Recorridos:** lista de recorridos guardados, estado de sincronización (pendientes / subidas) y botón "sincronizar ahora".
-6. **Ajustes:** IP del carro, URL del backend, velocidad, distancia de parada, tamaño de la cuadrícula.
+0. **Onboarding (solo la primera vez):** portada visual **ROMEX** → conectar a la red del carro (lista de redes cercanas con `wifi_scan`, el carro destacado arriba; al tocarla se conecta con `wifi_iot` usando la clave del carro y `forceWifiUsage(true)` para que el tráfico de la app vaya por esa red; luego prueba `GET /` sola. En iOS no se pueden listar redes: instrucciones manuales. Todo el paso es opcional) → aviso de plagas (obligatorio aceptar) → tamaño de la zona con plantillas rápidas (ancho/largo en m, columnas/filas). Se guarda en `shared_preferences`; se puede repetir desde **Perfil**.
+0. **Sesión (después del onboarding):** iniciar sesión o crear cuenta (correo y contraseña) o **continuar sin cuenta** (los datos quedan en el teléfono; no se vuelve a preguntar). La URL del backend se lee desde `app/.env` (`BACKEND_URL`, con `flutter_dotenv`, sin pedir IP al usuario). Token en `flutter_secure_storage`. Antes de hablar con el backend la app suelta la red del carro (`usarRedDelCarro(false)`).
+1. **Mapa (tab 1):** lectura actual (humedad, temperatura, distancia, modo), botón Conectar carro / Modo demo, cuadrícula configurable con capas **Humedad** (ocre→verde→azul), **Temp.** y **Plagas**, zoom táctil (`InteractiveViewer`), trayectoria suave sin cruces y marcador animado del robot. Tocar una celda muestra promedio, lecturas y riesgo.
+2. **Plagas (tab 2):** barra proporcional y contadores tocables por nivel de riesgo (saltan a la celda en el mapa), tarjeta con medidor circular animado, plagas probables, recomendaciones desplegables y referencia climática.
+3. **Control (tab 3):** mini-mapa radar en vivo con posición, rumbo y rastro del carro (físico o simulado), selector Automático/Manual, cruceta táctil con respuesta háptica y alerta de obstáculo cercano.
+4. **Historial (tab 4):** recorridos guardados localmente con badge de riesgo dominante y promedio climático, sincronización idempotente por lotes hacia el backend (`Sincronizar ahora`) y exportación a CSV al portapapeles.
+5. **Perfil (tab 5):** cuenta, edición directa de IP del carro y tamaño de zona, sliders de calibración (`POST /config`: velocidad, distancia de parada y duración de tramo), selector de tema (**Sistema / Claro / Oscuro**) y botón repetir bienvenida.
 
-Tema claro y oscuro (Material 3, `ThemeMode.system`). Textos de la interfaz en español.
+Tema claro y oscuro (Material 3, persistido en `shared_preferences`). Ícono adaptativo y splash screen propios de **ROMEX** en Android. Textos de la interfaz en español.
 
 ## Riesgo de plaga (reglas del README, heurística NO validada)
 
@@ -174,12 +173,12 @@ docker-compose.yml
 docs/
 ```
 
-`proyecto_robot_cultivos/` es una **versión anterior** (ESP32-S3 con cámara, BLE, otros pines). No usarla como referencia de hardware ni de API; solo se puede consultar para reutilizar código (reglas de plaga, `pest_risk_card.dart`, el servidor Hono). El `README.md` raíz también describe esa versión y debe actualizarse.
+`proyecto_robot_cultivos/` es una **versión anterior** (ESP32-S3 con cámara, BLE, otros pines). No usarla como referencia de hardware ni de API; solo se conserva como referencia histórica.
 
 ## Cómo trabajar
 
 - Hacer tareas pequeñas y probar cada una antes de seguir. Commits pequeños.
-- Preguntar antes de añadir dependencias nuevas (paquetes de pub.dev o npm). Aprobadas: `http`, `shared_preferences`, `wifi_scan`, `wifi_iot` y `flutter_secure_storage` en la app (Android pide permiso de ubicación precisa para listar redes); `hono`, `@hono/node-server`, `postgres`, `bcryptjs` y `zod` en el backend. Prevista, pendiente de confirmar: `sqflite` en la app.
+- Preguntar antes de añadir dependencias nuevas (paquetes de pub.dev o npm). Aprobadas: `http`, `shared_preferences`, `wifi_scan`, `wifi_iot`, `flutter_secure_storage` y `flutter_dotenv` en la app (Android pide permiso de ubicación precisa para listar redes); `hono`, `@hono/node-server`, `postgres`, `bcryptjs` y `zod` en el backend.
 - App: Dart con null safety, `flutter analyze` sin avisos y `flutter test` en verde antes de cada commit.
 - Backend y servidor simulado: TypeScript en modo estricto.
 - Comentarios y textos en español.
@@ -189,16 +188,17 @@ docs/
 
 ## Hoja de ruta
 
-- [ ] Servidor simulado en `tools/mock-server` según el contrato del carro.
-- [ ] `riesgo_plaga.dart` portado desde `pestAnalyzer.ts`, con pruebas.
-- [x] App: proyecto Flutter en `app/` y onboarding con lista de redes WiFi.
-- [ ] App con mapa, lectura, riesgo y controles.
-- [ ] Guardado local de lecturas y recorridos en la app.
+- [x] Servidor simulado en `tools/mock-server` según el contrato del carro (`npm test` en verde).
+- [x] `riesgo_plaga.dart` portado desde `pestAnalyzer.ts`, con pruebas.
+- [x] App: proyecto Flutter **ROMEX** en `app/` y onboarding visual con lista de redes WiFi.
+- [x] App con mapa (capas humedad/temp/plagas, zoom, trayectoria), lectura, riesgo, controles con mini-mapa radar, pestañas inferiores y tema claro/oscuro.
+- [x] Guardado local de lecturas y recorridos en la app (`Historial`).
 - [x] Docker Compose con PostgreSQL.
 - [x] Backend Hono conectado a PostgreSQL: cuentas (JWT) y recorridos/lecturas por usuario, con pruebas.
-- [x] App: inicio de sesión / crear cuenta / continuar sin cuenta.
-- [ ] Sincronización app → backend (cola, lotes, idempotente).
-- [x] Firmware: WiFi en modo AP (hotspot opcional), servidor HTTP, `boot_id` y endpoints del contrato. Arranca y guarda lecturas en la placa; falta probar los endpoints desde el teléfono.
+- [x] App: inicio de sesión / crear cuenta / continuar sin cuenta (leyendo `BACKEND_URL` desde `app/.env`).
+- [x] Sincronización app → backend (cola, lotes, idempotente).
+- [x] Firmware: WiFi en modo AP (hotspot opcional), servidor HTTP, `boot_id` y endpoints del contrato.
 - [x] Posición estimada y búfer de lecturas (`/readings`).
-- [ ] Integración real y calibración (`CM_POR_SEG`, `GIRO_MS`).
-- [ ] Opcional: exportar lecturas a CSV desde la app o el backend.
+- [x] Exportar lecturas a CSV desde la app.
+- [ ] Descargar recorridos previos desde el backend (`GET /api/recorridos`) al iniciar sesión en otro dispositivo.
+- [ ] Integración real en físico con el ESP32 y calibración (`CM_POR_SEG`, `GIRO_MS`).
