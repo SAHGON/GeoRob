@@ -120,12 +120,21 @@ class ControlesCarro extends StatelessWidget {
                   child: Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: esquema.surfaceContainerHighest.withValues(
-                        alpha: 0.55,
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          const Color(0xFF0D2818).withValues(
+                            alpha: tema.brightness == Brightness.dark ? 0.72 : 0.08,
+                          ),
+                          esquema.surfaceContainerHighest.withValues(alpha: 0.55),
+                        ],
                       ),
                       borderRadius: BorderRadius.circular(28),
                       border: Border.all(
-                        color: esquema.outlineVariant.withValues(alpha: 0.6),
+                        color: const Color(0xFFA5D6A7).withValues(
+                          alpha: tema.brightness == Brightness.dark ? 0.25 : 0.45,
+                        ),
                       ),
                     ),
                     child: Column(
@@ -433,17 +442,14 @@ class _MiniMapaCarro extends StatelessWidget {
                     borderRadius: BorderRadius.circular(14),
                     child: Container(
                       decoration: BoxDecoration(
-                        gradient: LinearGradient(
+                        gradient: const LinearGradient(
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
-                          colors: [
-                            esquema.primaryContainer.withValues(alpha: 0.35),
-                            esquema.surfaceContainerHighest.withValues(
-                              alpha: 0.7,
-                            ),
-                          ],
+                          colors: [Color(0xFF0D2818), Color(0xFF143D22)],
                         ),
-                        border: Border.all(color: esquema.outlineVariant),
+                        border: Border.all(
+                          color: const Color(0xFFA5D6A7).withValues(alpha: 0.35),
+                        ),
                         borderRadius: BorderRadius.circular(14),
                       ),
                       child: LayoutBuilder(
@@ -468,11 +474,8 @@ class _MiniMapaCarro extends StatelessWidget {
                                           zona.celdaLargoCm,
                                         ) *
                                         3.0,
-                                    lineaGrid: esquema.outlineVariant
-                                        .withValues(alpha: 0.45),
-                                    lineaRuta: esquema.primary.withValues(
-                                      alpha: 0.7,
-                                    ),
+                                    lineaGrid: const Color(0xFFA5D6A7).withValues(alpha: 0.20),
+                                    lineaRuta: const Color(0xFF81C784).withValues(alpha: 0.85),
                                   ),
                                 ),
                               ),
@@ -493,25 +496,23 @@ class _MiniMapaCarro extends StatelessWidget {
                                           height: 34,
                                           decoration: BoxDecoration(
                                             shape: BoxShape.circle,
-                                            color: esquema.primary.withValues(
-                                              alpha: 0.18,
-                                            ),
+                                            color: const Color(0xFFA5D6A7).withValues(alpha: 0.24),
                                           ),
                                         ),
                                         Container(
                                           width: 24,
                                           height: 24,
                                           decoration: BoxDecoration(
-                                            color: esquema.primary,
+                                            color: const Color(0xFFA5D6A7),
                                             shape: BoxShape.circle,
                                             border: Border.all(
-                                              color: esquema.surface,
+                                              color: Colors.white,
                                               width: 2,
                                             ),
                                             boxShadow: [
                                               BoxShadow(
                                                 color: Colors.black.withValues(
-                                                  alpha: 0.25,
+                                                  alpha: 0.35,
                                                 ),
                                                 blurRadius: 5,
                                                 offset: const Offset(0, 2),
@@ -524,10 +525,10 @@ class _MiniMapaCarro extends StatelessWidget {
                                               milliseconds: 240,
                                             ),
                                             curve: Curves.easeOutCubic,
-                                            child: Icon(
+                                            child: const Icon(
                                               Icons.navigation_rounded,
                                               size: 13,
-                                              color: esquema.onPrimary,
+                                              color: Color(0xFF0D2818),
                                             ),
                                           ),
                                         ),

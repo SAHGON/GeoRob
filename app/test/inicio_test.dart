@@ -105,12 +105,12 @@ void main() {
     expect(find.text('Mapa de la zona'), findsOneWidget);
     expect(find.text(notaRiesgoPlaga), findsOneWidget);
 
-    await tocar(t, find.text('Modo demo'));
+    await tocar(t, find.byTooltip('Modo demo'));
     expect(find.text('Demo'), findsOneWidget);
     expect(find.textContaining('Plagas probables'), findsOneWidget);
 
     // Cambiar de capa a Temperatura y luego a Plagas (usando la capa del mapa)
-    await tocar(t, find.text('Temp.'));
+    await tocar(t, find.descendant(of: find.byType(MapaCalorZona), matching: find.text('Temp.')));
     await tocar(t, find.descendant(of: find.byType(MapaCalorZona), matching: find.text('Plagas')));
 
     // Tocar la primera celda para ver su detalle
@@ -178,7 +178,7 @@ void main() {
     );
 
     await abrirHome(t, fabricaCliente: mock);
-    await tocar(t, find.text('Conectar carro'));
+    await tocar(t, find.byTooltip('Conectar carro'));
     expect(find.text('En vivo'), findsOneWidget);
     expect(find.text('78 %'), findsOneWidget);
     expect(find.text('22.0 °C'), findsWidgets);
@@ -189,7 +189,7 @@ void main() {
     expect(comandos, contains('adelante'));
 
     // Desconectar para limpiar el timer periódico
-    await tocar(t, find.text('Desconectar'));
+    await tocar(t, find.byTooltip('Desconectar'));
     expect(find.text('Sin conexión'), findsOneWidget);
   });
 
@@ -231,7 +231,7 @@ void main() {
 
   testWidgets('Plagas permite filtrar celdas por riesgo y saltar al mapa', (t) async {
     await abrirHome(t);
-    await tocar(t, find.text('Modo demo'));
+    await tocar(t, find.byTooltip('Modo demo'));
     await tocar(t, find.descendant(of: find.byType(NavigationBar), matching: find.text('Plagas')));
 
     // Tocar el contador de riesgo Alto y luego el primer chip de celda
@@ -270,11 +270,11 @@ void main() {
     );
 
     await abrirHome(t, fabricaCliente: mock);
-    await tocar(t, find.text('Conectar carro'));
+    await tocar(t, find.byTooltip('Conectar carro'));
     await tocar(t, find.descendant(of: find.byType(NavigationBar), matching: find.text('Control')));
     expect(find.textContaining('¡Obstáculo cercano (14 cm)!'), findsOneWidget);
 
-    await tocar(t, find.text('Desconectar'));
+    await tocar(t, find.byTooltip('Desconectar'));
   });
 
   testWidgets('Perfil permite buscar y seleccionar el AP del carro', (t) async {

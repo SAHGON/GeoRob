@@ -123,7 +123,7 @@ void main() {
     await t.pumpAndSettle();
 
     // Activar demo para generar y guardar un recorrido local
-    await t.tap(find.text('Modo demo'));
+    await t.tap(find.byTooltip('Modo demo'));
     await t.pumpAndSettle();
 
     // Ir a Historial y sincronizar
