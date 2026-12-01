@@ -5,6 +5,7 @@ import 'package:carrito_humedad/logica/mapa_zona.dart';
 import 'package:carrito_humedad/logica/riesgo_plaga.dart';
 import 'package:carrito_humedad/servicios/ajustes.dart';
 import 'package:carrito_humedad/servicios/cliente_carro.dart';
+import 'package:carrito_humedad/servicios/wifi_carro.dart';
 import 'package:carrito_humedad/widgets/mapa_calor_zona.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,7 +15,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'utiles.dart';
 
-Future<void> abrirHome(WidgetTester t, {ClienteCarro Function(String ip)? fabricaCliente}) async {
+Future<void> abrirHome(
+  WidgetTester t, {
+  ClienteCarro Function(String ip)? fabricaCliente,
+  WifiCarro? wifi,
+}) async {
   t.view.physicalSize = const Size(1080, 2400);
   t.view.devicePixelRatio = 3;
   addTearDown(t.view.reset);
@@ -25,6 +30,7 @@ Future<void> abrirHome(WidgetTester t, {ClienteCarro Function(String ip)? fabric
       ajustes: ajustes,
       repositorioSesion: repoMemoria(),
       fabricaCliente: fabricaCliente,
+      wifi: wifi,
     ),
   );
   await t.pumpAndSettle();
@@ -203,8 +209,9 @@ void main() {
     await abrirHome(t, fabricaCliente: mock);
     await tocar(t, find.descendant(of: find.byType(NavigationBar), matching: find.text('Perfil')));
 
-    // Editar IP del carro
+    // Editar IP del carro (abriendo la sección opcional de IP manual)
     await tocar(t, find.text('Carro'));
+    await tocar(t, find.text('IP manual (simulador)'));
     await t.enterText(find.byType(TextField), '192.168.4.99');
     await tocar(t, find.text('Guardar'));
     expect(find.text('192.168.4.99'), findsOneWidget);
@@ -269,4 +276,41 @@ void main() {
 
     await tocar(t, find.text('Desconectar'));
   });
+
+  testWidgets('Perfil permite buscar y seleccionar el AP del carro', (t) async {
+    final wifi = _WifiMockPerfil();
+    await abrirHome(t, wifi: wifi);
+    await tocar(t, find.descendant(of: find.byType(NavigationBar), matching: find.text('Perfil')));
+
+    await tocar(t, find.text('Carro'));
+    expect(find.text('Buscar carro (AP)'), findsOneWidget);
+    await tocar(t, find.byKey(const ValueKey('ap-$ssidCarro')));
+
+    expect(wifi.conectadoA, (ssidCarro, claveCarro));
+    expect(find.text('192.168.4.1'), findsOneWidget);
+  });
+}
+
+class _WifiMockPerfil implements WifiCarro {
+  (String, String)? conectadoA;
+
+  @override
+  bool get soportado => true;
+
+  @override
+  Future<ResultadoEscaneo> escanear() async => ResultadoEscaneo.ok(const [
+    RedWifi(ssid: ssidCarro, nivelDbm: -45, frecuenciaMhz: 2437, segura: true),
+  ]);
+
+  @override
+  Future<bool> conectar(String ssid, String clave) async {
+    conectadoA = (ssid, clave);
+    return true;
+  }
+
+  @override
+  Future<String?> redActual() async => null;
+
+  @override
+  Future<void> usarRedDelCarro(bool usar) async {}
 }

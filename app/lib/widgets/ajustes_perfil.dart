@@ -2,25 +2,46 @@ import 'package:flutter/material.dart';
 
 import '../pantallas/onboarding/paso_zona.dart';
 import '../servicios/ajustes.dart';
+import '../servicios/wifi_carro.dart';
 
-/// Diálogo para editar la IP del carro.
-Future<String?> mostrarDialogoEditarIp(BuildContext context, String ipActual) {
+/// Diálogo para buscar el AP del carro y seleccionarlo con un toque
+/// (con opción secundaria de IP manual para simulador/pruebas).
+Future<String?> mostrarDialogoBuscarCarro(
+  BuildContext context, {
+  required String ipActual,
+  WifiCarro? wifi,
+}) {
   return showDialog<String>(
     context: context,
-    builder: (_) => _DialogoEditarIp(ipInicial: ipActual),
+    builder: (_) => _DialogoBuscarCarro(ipInicial: ipActual, wifi: wifi),
   );
 }
 
-class _DialogoEditarIp extends StatefulWidget {
-  const _DialogoEditarIp({required this.ipInicial});
+class _DialogoBuscarCarro extends StatefulWidget {
+  const _DialogoBuscarCarro({required this.ipInicial, this.wifi});
+
   final String ipInicial;
+  final WifiCarro? wifi;
 
   @override
-  State<_DialogoEditarIp> createState() => _DialogoEditarIpState();
+  State<_DialogoBuscarCarro> createState() => _DialogoBuscarCarroState();
 }
 
-class _DialogoEditarIpState extends State<_DialogoEditarIp> {
+class _DialogoBuscarCarroState extends State<_DialogoBuscarCarro> {
   late final _ip = TextEditingController(text: widget.ipInicial);
+  bool _buscando = false;
+  List<RedWifi> _redes = const [];
+  String? _error;
+  String? _conectandoA;
+  String? _redActual;
+
+  bool get _soportaEscaneo => widget.wifi?.soportado ?? false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_soportaEscaneo) _buscar();
+  }
 
   @override
   void dispose() {
@@ -28,29 +49,225 @@ class _DialogoEditarIpState extends State<_DialogoEditarIp> {
     super.dispose();
   }
 
-  void _guardar() {
+  Future<void> _buscar() async {
+    final w = widget.wifi;
+    if (w == null) return;
+    setState(() {
+      _buscando = true;
+      _error = null;
+    });
+    final res = await w.escanear();
+    final actual = await w.redActual();
+    if (!mounted) return;
+    setState(() {
+      _buscando = false;
+      _redes = res.redes;
+      _error = res.error;
+      _redActual = actual;
+    });
+  }
+
+  Future<void> _conectarDirectoCarro() async {
+    final w = widget.wifi;
+    if (w == null) return;
+    setState(() {
+      _conectandoA = ssidCarro;
+      _error = null;
+    });
+    final ok = await w.conectar(ssidCarro, claveCarro);
+    if (!mounted) return;
+    if (ok) {
+      Navigator.pop(context, Ajustes.ipPorDefecto);
+    } else {
+      setState(() {
+        _conectandoA = null;
+        _error = 'No se pudo conectar a "$ssidCarro". Verifica que el carro esté encendido.';
+      });
+    }
+  }
+
+  Future<void> _seleccionarRed(RedWifi red) async {
+    final w = widget.wifi;
+    if (w == null) return;
+    setState(() {
+      _conectandoA = red.ssid;
+      _error = null;
+    });
+    final clave = red.esCarro ? claveCarro : '';
+    final ok = await w.conectar(red.ssid, clave);
+    if (!mounted) return;
+    if (ok) {
+      Navigator.pop(context, Ajustes.ipPorDefecto);
+    } else {
+      setState(() {
+        _conectandoA = null;
+        _error = 'No se pudo conectar a "${red.ssid}". Verifica que el carro esté encendido.';
+      });
+    }
+  }
+
+  void _guardarManual() {
     final v = _ip.text.trim();
     Navigator.pop(context, v.isEmpty ? Ajustes.ipPorDefecto : v);
   }
 
   @override
   Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final esquema = tema.colorScheme;
+    final redesCarro = _redes.where((r) => r.esCarro).toList();
+    final otrasRedes = _redes.where((r) => !r.esCarro).take(5).toList();
+    final visibles = [...redesCarro, ...otrasRedes];
+
     return AlertDialog(
-      title: const Text('IP del carro'),
-      content: TextField(
-        controller: _ip,
-        autofocus: true,
-        keyboardType: TextInputType.url,
-        autocorrect: false,
-        decoration: const InputDecoration(
-          labelText: 'Dirección IP o host:puerto',
-          helperText: 'Ej. 192.168.4.1 o 192.168.1.50:8080',
+      title: Row(
+        children: [
+          const Expanded(child: Text('Buscar carro (AP)')),
+          if (_soportaEscaneo)
+            IconButton(
+              tooltip: 'Buscar de nuevo',
+              onPressed: _buscando ? null : _buscar,
+              icon: _buscando
+                  ? const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.refresh_rounded),
+            ),
+        ],
+      ),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_soportaEscaneo) ...[
+                FilledButton.icon(
+                  onPressed: _conectandoA == null ? _conectarDirectoCarro : null,
+                  icon: _conectandoA == ssidCarro
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.bolt_rounded, size: 18),
+                  label: Text(
+                    _conectandoA == ssidCarro
+                        ? 'Conectando a $ssidCarro…'
+                        : 'Conectar directo a $ssidCarro',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      _error!,
+                      style: tema.textTheme.bodySmall?.copyWith(color: esquema.error),
+                    ),
+                  ),
+                if (!_buscando && visibles.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      'No se encontraron redes. Enciende el carro y toca refrescar.',
+                      style: tema.textTheme.bodySmall?.copyWith(color: esquema.onSurfaceVariant),
+                    ),
+                  )
+                else ...[
+                  if (!_buscando && redesCarro.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        'No aparece "$ssidCarro". Enciende el carro y busca de nuevo.',
+                        style: tema.textTheme.bodySmall?.copyWith(color: esquema.onSurfaceVariant),
+                      ),
+                    ),
+                  for (final red in visibles)
+                    Card(
+                      color: red.esCarro ? esquema.primaryContainer : esquema.surfaceContainerLow,
+                      margin: const EdgeInsets.only(bottom: 6),
+                      child: ListTile(
+                        key: ValueKey('ap-${red.ssid}'),
+                        dense: true,
+                        leading: Icon(
+                          red.esCarro ? Icons.agriculture_rounded : Icons.wifi_rounded,
+                          color: red.esCarro ? esquema.primary : null,
+                        ),
+                        title: Text(
+                          red.ssid,
+                          style: TextStyle(
+                            fontWeight: red.esCarro ? FontWeight.w700 : FontWeight.w500,
+                          ),
+                        ),
+                        subtitle: Text(
+                          [
+                            if (red.esCarro) 'AP del carro',
+                            if (_redActual == red.ssid) 'Conectada',
+                          ].join(' · '),
+                        ),
+                        trailing: _conectandoA == red.ssid
+                            ? const SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.chevron_right_rounded),
+                        enabled: _conectandoA == null,
+                        onTap: () => _seleccionarRed(red),
+                      ),
+                    ),
+                ],
+              ] else ...[
+                Text(
+                  'Conéctate en los ajustes WiFi del teléfono a "$ssidCarro" (clave: $claveCarro).',
+                  style: tema.textTheme.bodySmall?.copyWith(color: esquema.onSurfaceVariant),
+                ),
+                const SizedBox(height: 10),
+                FilledButton.tonalIcon(
+                  onPressed: () => Navigator.pop(context, Ajustes.ipPorDefecto),
+                  icon: const Icon(Icons.wifi_rounded, size: 18),
+                  label: const Text('Usar AP del carro (192.168.4.1)'),
+                ),
+              ],
+              const SizedBox(height: 8),
+              Theme(
+                data: tema.copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  title: Text(
+                    'IP manual (simulador)',
+                    style: tema.textTheme.labelLarge?.copyWith(color: esquema.onSurfaceVariant),
+                  ),
+                  children: [
+                    TextField(
+                      controller: _ip,
+                      keyboardType: TextInputType.url,
+                      autocorrect: false,
+                      decoration: const InputDecoration(
+                        labelText: 'Dirección IP o host:puerto',
+                        helperText: 'Ej. 192.168.4.1 o 192.168.1.50:8080',
+                      ),
+                      onSubmitted: (_) => _guardarManual(),
+                    ),
+                    const SizedBox(height: 10),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton(
+                        onPressed: _guardarManual,
+                        child: const Text('Guardar'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
-        onSubmitted: (_) => _guardar(),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
-        FilledButton(onPressed: _guardar, child: const Text('Guardar')),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cerrar')),
       ],
     );
   }

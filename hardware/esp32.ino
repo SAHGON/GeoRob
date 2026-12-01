@@ -56,7 +56,7 @@ const int INICIO_MS = 5000;           // tiempo para dejar el carro y encender
 const int DHT_MIN_MS = 2000;          // el DHT11 necesita ≥2 s entre lecturas
 const int LECTURA_LIBRE_MS = 3000;    // fuera de auto, refrescar /state cada 3 s
 const int SONAR_MS = 50;              // cada cuánto mide el HC-SR04
-const bool ARRANCAR_EN_AUTO = true;   // true = se comporta como antes al encender
+const bool ARRANCAR_EN_AUTO = false;  // false = espera quieto hasta autorización desde la app
 const bool USAR_HOTSPOT = false;      // false = arranca directo en modo AP (red propia)
 
 const int FREQ = 5000, RES = 8;
@@ -101,17 +101,24 @@ void girarIzq() { mover(-1, 1); } // nuevo: para el modo manual
 void parar() { mover(0, 0); }
 
 // ---------- POSICIÓN ESTIMADA (sin encoders) ----------
-// Rumbo tipo brújula: 0 = +y, 90 = +x, 180 = −y, 270 = −x. Girar a la derecha suma 90.
+// Rumbo tipo brújula: 0 = +y, 90 = +x, 180 = −y, 270 = −x. Girar a la derecha suma ángulo.
 Mov movActual = M_PARADO;
-unsigned long tMov = 0;   // inicio del movimiento actual
+unsigned long tMov = 0;   // inicio o último pulso del movimiento actual
 unsigned long tInteg = 0; // última integración de posición
 float posX = 0, posY = 0;
+float rumboF = 0;
 int rumbo = 0;
 
 void integrarPosicion() {
   unsigned long ahora = millis();
   float dt = (ahora - tInteg) / 1000.0;
   tInteg = ahora;
+  if (movActual == M_GIRO_DER || movActual == M_GIRO_IZQ) {
+    float degPorSeg = 90000.0f / (float)GIRO_MS;
+    rumboF += (movActual == M_GIRO_DER ? 1.0f : -1.0f) * degPorSeg * dt;
+    rumbo = ((int)lround(rumboF) % 360 + 360) % 360;
+    return;
+  }
   int signo = movActual == M_ADELANTE ? 1 : movActual == M_ATRAS ? -1 : 0;
   if (signo == 0)
     return;
@@ -134,14 +141,13 @@ void accionarMotores(Mov m) {
 
 // Todos los movimientos pasan por aquí para llevar la cuenta de la posición.
 void aplicarMov(Mov m) {
-  integrarPosicion();
   unsigned long ahora = millis();
-  if (movActual == M_GIRO_DER || movActual == M_GIRO_IZQ) {
-    // Un giro de GIRO_MS equivale a 90°; se redondea al cuarto de vuelta más cercano.
-    long cuartos = lround((float)(ahora - tMov) / GIRO_MS);
-    int delta = (movActual == M_GIRO_DER ? 90 : -90) * cuartos;
-    rumbo = ((rumbo + delta) % 360 + 360) % 360;
+  if (m == movActual) {
+    // Mismo movimiento (pulso de control mantenido): solo renueva el watchdog sin cortes.
+    tMov = ahora;
+    return;
   }
+  integrarPosicion();
   movActual = m;
   tMov = ahora;
   accionarMotores(m);
@@ -269,13 +275,12 @@ void pasoAuto() {
   }
 }
 
-// Modo manual: pasos discretos para que la posición estimada siga teniendo sentido
-// y para que el carro se detenga solo si se pierde la conexión.
+// Modo manual libre: se mueve de forma continua mientras se mantenga presionado
+// (la app renueva el pulso cada ~400 ms) y se frena solo si pasa PASO_MS sin señal.
+// También guarda lecturas cada LECTURA_LIBRE_MS para pintar el mapa en vivo.
 void pasoManual() {
   unsigned long enMov = millis() - tMov;
-  if ((movActual == M_ADELANTE || movActual == M_ATRAS) && enMov >= (unsigned long)PASO_MS)
-    aplicarMov(M_PARADO);
-  else if ((movActual == M_GIRO_DER || movActual == M_GIRO_IZQ) && enMov >= (unsigned long)GIRO_MS)
+  if (movActual != M_PARADO && enMov >= (unsigned long)PASO_MS)
     aplicarMov(M_PARADO);
 
   if (millis() - tSonar >= SONAR_MS) {
@@ -285,8 +290,10 @@ void pasoManual() {
       aplicarMov(M_PARADO);
     }
   }
-  if (movActual == M_PARADO && millis() - tDHT >= LECTURA_LIBRE_MS)
-    leerDHT(); // solo refresca /state, no se guarda en el búfer
+  if (millis() - tDHT >= LECTURA_LIBRE_MS) {
+    if (leerDHT())
+      guardarLectura();
+  }
 }
 
 void cambiarModo(Modo m) {
@@ -481,7 +488,7 @@ void rutaCmd() {
 
   if (modo == MODO_AUTO)
     modo = MODO_MANUAL; // cualquier orden manual toma el control
-  if (m == M_ADELANTE) {
+  if (m == M_ADELANTE && movActual != M_ADELANTE) {
     reiniciarVotos();
     medirSonar();
     if (ultimaDist < DIST_STOP)

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -116,6 +117,31 @@ class ControlesCarro extends StatelessWidget {
                     ),
                   ),
                 ],
+                if (habilitado && modoActual == 'parado' && !alerta) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: esquema.primaryContainer.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.lock_open_rounded, size: 16, color: esquema.primary),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Carro en espera. Toca Automático o la cruceta para autorizar movimiento.',
+                            style: tema.textTheme.bodySmall?.copyWith(
+                              color: esquema.onPrimaryContainer,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 SegmentedButton<String>(
                   segments: const [
@@ -153,7 +179,9 @@ class ControlesCarro extends StatelessWidget {
                         _BotonDireccion(
                           tooltip: 'Adelante',
                           icono: Icons.keyboard_arrow_up_rounded,
-                          onPressed: habilitado ? () => _enviar('adelante') : null,
+                          habilitado: habilitado,
+                          alMantener: () => alEnviarComando('adelante'),
+                          alSoltar: () => alEnviarComando('parar'),
                         ),
                         const SizedBox(height: 8),
                         Row(
@@ -162,7 +190,9 @@ class ControlesCarro extends StatelessWidget {
                             _BotonDireccion(
                               tooltip: 'Izquierda',
                               icono: Icons.keyboard_arrow_left_rounded,
-                              onPressed: habilitado ? () => _enviar('izq') : null,
+                              habilitado: habilitado,
+                              alMantener: () => alEnviarComando('izq'),
+                              alSoltar: () => alEnviarComando('parar'),
                             ),
                             const SizedBox(width: 8),
                             SizedBox(
@@ -188,7 +218,9 @@ class ControlesCarro extends StatelessWidget {
                             _BotonDireccion(
                               tooltip: 'Derecha',
                               icono: Icons.keyboard_arrow_right_rounded,
-                              onPressed: habilitado ? () => _enviar('der') : null,
+                              habilitado: habilitado,
+                              alMantener: () => alEnviarComando('der'),
+                              alSoltar: () => alEnviarComando('parar'),
                             ),
                           ],
                         ),
@@ -196,11 +228,19 @@ class ControlesCarro extends StatelessWidget {
                         _BotonDireccion(
                           tooltip: 'Atrás',
                           icono: Icons.keyboard_arrow_down_rounded,
-                          onPressed: habilitado ? () => _enviar('atras') : null,
+                          habilitado: habilitado,
+                          alMantener: () => alEnviarComando('atras'),
+                          alSoltar: () => alEnviarComando('parar'),
                         ),
                       ],
                     ),
                   ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'Mantén presionada una flecha para moverte; suelta para detener.',
+                  style: tema.textTheme.bodySmall?.copyWith(color: esquema.onSurfaceVariant),
+                  textAlign: TextAlign.center,
                 ),
               ],
             ),
@@ -523,29 +563,91 @@ class _PintorRadarControl extends CustomPainter {
           old.puntosCm.last != puntosCm.last);
 }
 
-class _BotonDireccion extends StatelessWidget {
+/// Botón direccional de tipo "mantener presionado": envía el comando al presionar,
+/// lo renueva cada 400 ms mientras se mantiene y envía `parar` al soltar.
+class _BotonDireccion extends StatefulWidget {
   const _BotonDireccion({
     required this.tooltip,
     required this.icono,
-    required this.onPressed,
+    required this.habilitado,
+    required this.alMantener,
+    required this.alSoltar,
   });
 
   final String tooltip;
   final IconData icono;
-  final VoidCallback? onPressed;
+  final bool habilitado;
+  final VoidCallback alMantener;
+  final VoidCallback alSoltar;
+
+  @override
+  State<_BotonDireccion> createState() => _BotonDireccionState();
+}
+
+class _BotonDireccionState extends State<_BotonDireccion> {
+  bool _presionado = false;
+  Timer? _pulso;
+
+  void _iniciar() {
+    if (!widget.habilitado || _presionado) return;
+    HapticFeedback.lightImpact();
+    setState(() => _presionado = true);
+    widget.alMantener();
+    _pulso = Timer.periodic(const Duration(milliseconds: 400), (_) {
+      if (mounted && _presionado && widget.habilitado) {
+        widget.alMantener();
+      }
+    });
+  }
+
+  void _detener() {
+    if (!_presionado) return;
+    _pulso?.cancel();
+    _pulso = null;
+    if (mounted) setState(() => _presionado = false);
+    if (widget.habilitado) widget.alSoltar();
+  }
+
+  @override
+  void dispose() {
+    _pulso?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 60,
-      height: 60,
-      child: FilledButton.tonal(
-        onPressed: onPressed,
-        style: FilledButton.styleFrom(
-          padding: EdgeInsets.zero,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+    final esquema = Theme.of(context).colorScheme;
+    final fondo = !widget.habilitado
+        ? esquema.onSurface.withValues(alpha: 0.12)
+        : _presionado
+        ? esquema.primary
+        : esquema.secondaryContainer;
+    final colorIcono = !widget.habilitado
+        ? esquema.onSurface.withValues(alpha: 0.38)
+        : _presionado
+        ? esquema.onPrimary
+        : esquema.onSecondaryContainer;
+
+    return Listener(
+      onPointerDown: (_) => _iniciar(),
+      onPointerUp: (_) => _detener(),
+      onPointerCancel: (_) => _detener(),
+      child: Tooltip(
+        message: widget.tooltip,
+        child: AnimatedScale(
+          scale: _presionado ? 0.93 : 1.0,
+          duration: const Duration(milliseconds: 90),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            width: 60,
+            height: 60,
+            decoration: BoxDecoration(
+              color: fondo,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Icon(widget.icono, size: 32, color: colorIcono),
+          ),
         ),
-        child: Tooltip(message: tooltip, child: Icon(icono, size: 32)),
       ),
     );
   }

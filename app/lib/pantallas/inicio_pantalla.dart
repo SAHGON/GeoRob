@@ -393,21 +393,20 @@ class _InicioPantallaState extends State<InicioPantalla> {
     var x = e.x;
     var y = e.y;
     var rumbo = e.rumbo;
-    final pasoX = z.celdaAnchoCm;
-    final pasoY = z.celdaLargoCm;
+    const pasoLibreCm = 18.0;
 
     switch (cmd) {
       case 'adelante':
-        y = (y - pasoY).clamp(0, z.largoM * 100 - 1);
+        y = (y - pasoLibreCm).clamp(0, z.largoM * 100 - 1);
         rumbo = 0;
       case 'atras':
-        y = (y + pasoY).clamp(0, z.largoM * 100 - 1);
+        y = (y + pasoLibreCm).clamp(0, z.largoM * 100 - 1);
         rumbo = 180;
       case 'izq':
-        x = (x - pasoX).clamp(0, z.anchoM * 100 - 1);
+        x = (x - pasoLibreCm).clamp(0, z.anchoM * 100 - 1);
         rumbo = 270;
       case 'der':
-        x = (x + pasoX).clamp(0, z.anchoM * 100 - 1);
+        x = (x + pasoLibreCm).clamp(0, z.anchoM * 100 - 1);
         rumbo = 90;
       case 'parar':
         break;
@@ -699,7 +698,11 @@ class _InicioPantallaState extends State<InicioPantalla> {
   }
 
   Future<void> _editarIp() async {
-    final nueva = await mostrarDialogoEditarIp(context, widget.ajustes.ipCarro);
+    final nueva = await mostrarDialogoBuscarCarro(
+      context,
+      ipActual: widget.ajustes.ipCarro,
+      wifi: widget.wifi,
+    );
     if (nueva == null || !mounted) return;
     await widget.ajustes.guardarIp(nueva);
     if (_conectado) _detenerConexion();
@@ -788,7 +791,7 @@ class _InicioPantallaState extends State<InicioPantalla> {
                   leading: const Icon(Icons.wifi),
                   title: const Text('Carro'),
                   subtitle: Text(widget.ajustes.ipCarro),
-                  trailing: const Icon(Icons.edit_outlined, size: 20),
+                  trailing: const Icon(Icons.wifi_find_rounded, size: 20),
                   onTap: _editarIp,
                 ),
                 ListTile(
