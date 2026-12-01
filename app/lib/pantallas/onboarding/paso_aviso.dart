@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'paso_base.dart';
 
-/// Aviso obligatorio: el riesgo de plaga es una estimación, no un diagnóstico.
+/// Aviso obligatorio simplificado: el riesgo de plaga es una estimación, no un diagnóstico.
 class PasoAviso extends StatelessWidget {
   const PasoAviso({super.key, required this.aceptado, required this.alCambiar});
 
@@ -17,59 +17,30 @@ class PasoAviso extends StatelessWidget {
       icono: Icons.health_and_safety_rounded,
       etiqueta: 'IMPORTANTE',
       titulo: 'Sobre el riesgo de plagas',
-      descripcion: 'Antes de continuar, ten en cuenta cómo ROMEX calcula estas alertas.',
+      descripcion: 'Es una estimación orientativa, no un diagnóstico agronómico.',
       children: [
         Card(
-          color: esquema.tertiaryContainer.withValues(alpha: 0.55),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: esquema.tertiary.withValues(alpha: 0.35)),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
+          color: esquema.surfaceContainerLow,
+          child: const Padding(
+            padding: EdgeInsets.all(16),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Icon(Icons.info_rounded, color: esquema.onTertiaryContainer, size: 22),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Es una estimación de apoyo, no un diagnóstico.',
-                        style: tema.textTheme.titleSmall?.copyWith(
-                          color: esquema.onTertiaryContainer,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                _PuntoAviso(
+                _FilaResumen(
                   icono: Icons.thermostat_rounded,
-                  texto:
-                      'Se calcula solo con humedad y temperatura del aire usando reglas '
-                      'generales (calor seco favorece araña roja; humedad alta favorece hongos).',
-                  color: esquema.onTertiaryContainer,
+                  titulo: 'Basado en clima del aire',
+                  texto: 'Usa promedios de humedad y temperatura.',
                 ),
-                const SizedBox(height: 10),
-                _PuntoAviso(
-                  icono: Icons.analytics_outlined,
-                  texto: 'Los porcentajes son orientativos y no provienen de un estudio de tu cultivo.',
-                  color: esquema.onTertiaryContainer,
-                ),
-                const SizedBox(height: 10),
-                _PuntoAviso(
+                SizedBox(height: 12),
+                _FilaResumen(
                   icono: Icons.sensors_rounded,
-                  texto: 'El sensor DHT11 tiene un margen de error de ±5 % de humedad y ±2 °C.',
-                  color: esquema.onTertiaryContainer,
+                  titulo: 'Margen del sensor DHT11',
+                  texto: 'Precisión aproximada de ±5 % HR y ±2 °C.',
                 ),
-                const SizedBox(height: 10),
-                _PuntoAviso(
+                SizedBox(height: 12),
+                _FilaResumen(
                   icono: Icons.eco_outlined,
-                  texto: 'Ante cualquier sospecha, revisa las plantas o consulta a un especialista.',
-                  color: esquema.onTertiaryContainer,
+                  titulo: 'Apoyo preventivo',
+                  texto: 'Revisa tus plantas o consulta a un especialista.',
                 ),
               ],
             ),
@@ -104,27 +75,46 @@ class PasoAviso extends StatelessWidget {
   }
 }
 
-class _PuntoAviso extends StatelessWidget {
-  const _PuntoAviso({required this.icono, required this.texto, required this.color});
+class _FilaResumen extends StatelessWidget {
+  const _FilaResumen({
+    required this.icono,
+    required this.titulo,
+    required this.texto,
+  });
 
   final IconData icono;
+  final String titulo;
   final String texto;
-  final Color color;
 
   @override
   Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final esquema = tema.colorScheme;
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 2),
-          child: Icon(icono, size: 18, color: color),
+        Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: esquema.primaryContainer.withValues(alpha: 0.7),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icono, size: 18, color: esquema.onPrimaryContainer),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 12),
         Expanded(
-          child: Text(
-            texto,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: color, height: 1.35),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                titulo,
+                style: tema.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              Text(
+                texto,
+                style: tema.textTheme.bodySmall?.copyWith(color: esquema.onSurfaceVariant),
+              ),
+            ],
           ),
         ),
       ],

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../servicios/ajustes.dart';
-import 'paso_base.dart';
 
 /// Controladores del formulario de la zona (los crea y libera la pantalla padre).
 class ControladoresZona {
@@ -62,6 +61,7 @@ const _plantillas = [
   ('Grande · 8×6 m', ConfigZona(anchoM: 8, largoM: 6, columnas: 12, filas: 9)),
 ];
 
+/// Paso 4 compacto: cabe completo en una sola pantalla sin necesidad de desplazarse.
 class PasoZona extends StatelessWidget {
   const PasoZona({super.key, required this.formKey, required this.controladores});
 
@@ -73,148 +73,198 @@ class PasoZona extends StatelessWidget {
     final c = controladores;
     final tema = Theme.of(context);
     final esquema = tema.colorScheme;
-    return PasoBase(
-      icono: Icons.grid_on_rounded,
-      etiqueta: 'TU PARCELA',
-      titulo: 'Tamaño de la zona',
-      descripcion:
-          'Mide la parcela que va a recorrer el carro. '
-          'El mapa la divide en una cuadrícula.',
-      children: [
-        ListenableBuilder(
-          listenable: c.todos,
-          builder: (context, _) {
-            final actual = c.zona;
-            return Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              alignment: WrapAlignment.center,
-              children: [
-                for (final (nombre, preset) in _plantillas)
-                  ChoiceChip(
-                    label: Text(nombre),
-                    selected:
-                        actual != null &&
-                        actual.anchoM == preset.anchoM &&
-                        actual.largoM == preset.largoM &&
-                        actual.columnas == preset.columnas &&
-                        actual.filas == preset.filas,
-                    onSelected: (_) => c.aplicar(preset),
-                  ),
-              ],
-            );
-          },
-        ),
-        const SizedBox(height: 16),
-        Card(
-          color: esquema.surfaceContainerLow,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Form(
-              key: formKey,
-              autovalidateMode: AutovalidateMode.onUserInteraction,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Cabecera horizontal compacta estilo splash ROMEX
+              Row(
                 children: [
-                  Text(
-                    'Dimensiones y cuadrícula',
-                    style: tema.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                  Container(
+                    width: 46,
+                    height: 46,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color(0xFF0D2818), Color(0xFF1B5E20)],
+                      ),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: const Color(0xFFA5D6A7).withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: const Icon(Icons.grid_on_rounded, size: 22, color: Color(0xFFE8F5E9)),
                   ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _Campo(
-                          controlador: c.ancho,
-                          etiqueta: 'Ancho (m)',
-                          decimal: true,
-                          validar: (t) => leerMetros(t) == null ? 'Entre 0.5 y 100' : null,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _Campo(
-                          controlador: c.largo,
-                          etiqueta: 'Largo (m)',
-                          decimal: true,
-                          validar: (t) => leerMetros(t) == null ? 'Entre 0.5 y 100' : null,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _Campo(
-                          controlador: c.columnas,
-                          etiqueta: 'Columnas',
-                          validar: (t) => leerCeldas(t) == null ? 'Entre 1 y 30' : null,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _Campo(
-                          controlador: c.filas,
-                          etiqueta: 'Filas',
-                          validar: (t) => leerCeldas(t) == null ? 'Entre 1 y 30' : null,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        ListenableBuilder(
-          listenable: c.todos,
-          builder: (context, _) {
-            final z = c.zona;
-            if (z == null) return const SizedBox.shrink();
-            return Card(
-              color: esquema.surfaceContainerLow,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  children: [
-                    Row(
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Text(
-                            'Vista previa',
-                            style: tema.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                            overflow: TextOverflow.ellipsis,
+                        Text(
+                          'Tamaño de la zona',
+                          style: tema.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.3,
                           ),
                         ),
-                        const SizedBox(width: 8),
                         Text(
-                          '${z.columnas * z.filas} celdas',
-                          style: tema.textTheme.labelMedium?.copyWith(
-                            color: esquema.primary,
-                            fontWeight: FontWeight.w700,
+                          'Define las medidas de tu parcela y su cuadrícula.',
+                          style: tema.textTheme.bodySmall?.copyWith(
+                            color: esquema.onSurfaceVariant,
                           ),
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    _VistaCuadricula(zona: z),
-                    const SizedBox(height: 10),
-                    Text(
-                      'Cada celda mide ${(z.celdaAnchoCm).round()} × ${(z.celdaLargoCm).round()} cm',
-                      style: tema.textTheme.bodyMedium?.copyWith(
-                        color: esquema.onSurfaceVariant,
-                        fontWeight: FontWeight.w500,
-                      ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              // Plantillas rápidas en una sola fila
+              ListenableBuilder(
+                listenable: c.todos,
+                builder: (context, _) {
+                  final actual = c.zona;
+                  return SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (var i = 0; i < _plantillas.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 8),
+                          ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text(_plantillas[i].$1),
+                            selected:
+                                actual != null &&
+                                actual.anchoM == _plantillas[i].$2.anchoM &&
+                                actual.largoM == _plantillas[i].$2.largoM &&
+                                actual.columnas == _plantillas[i].$2.columnas &&
+                                actual.filas == _plantillas[i].$2.filas,
+                            onSelected: (_) => c.aplicar(_plantillas[i].$2),
+                          ),
+                        ],
+                      ],
                     ),
-                  ],
+                  );
+                },
+              ),
+              const SizedBox(height: 10),
+              // Tarjeta unificada de dimensiones + cuadrícula
+              Card(
+                color: esquema.surfaceContainerLow,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Form(
+                    key: formKey,
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _Campo(
+                                controlador: c.ancho,
+                                etiqueta: 'Ancho (m)',
+                                decimal: true,
+                                validar: (t) => leerMetros(t) == null ? 'Entre 0.5 y 100' : null,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _Campo(
+                                controlador: c.largo,
+                                etiqueta: 'Largo (m)',
+                                decimal: true,
+                                validar: (t) => leerMetros(t) == null ? 'Entre 0.5 y 100' : null,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _Campo(
+                                controlador: c.columnas,
+                                etiqueta: 'Columnas',
+                                validar: (t) => leerCeldas(t) == null ? 'Entre 1 y 30' : null,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _Campo(
+                                controlador: c.filas,
+                                etiqueta: 'Filas',
+                                validar: (t) => leerCeldas(t) == null ? 'Entre 1 y 30' : null,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-            );
-          },
+              const SizedBox(height: 10),
+              // Vista previa compacta que entra completa en pantalla
+              ListenableBuilder(
+                listenable: c.todos,
+                builder: (context, _) {
+                  final z = c.zona;
+                  if (z == null) return const SizedBox.shrink();
+                  return Card(
+                    color: esquema.surfaceContainerLow,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Vista previa',
+                                  style: tema.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                '${z.columnas * z.filas} celdas',
+                                style: tema.textTheme.labelMedium?.copyWith(
+                                  color: esquema.primary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          _VistaCuadricula(zona: z),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Cada celda mide ${(z.celdaAnchoCm).round()} × ${(z.celdaLargoCm).round()} cm',
+                            style: tema.textTheme.bodySmall?.copyWith(
+                              color: esquema.onSurfaceVariant,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
         ),
-      ],
+      ),
     );
   }
 }
@@ -237,7 +287,11 @@ class _Campo extends StatelessWidget {
     return TextFormField(
       controller: controlador,
       keyboardType: TextInputType.numberWithOptions(decimal: decimal),
-      decoration: InputDecoration(labelText: etiqueta),
+      decoration: InputDecoration(
+        labelText: etiqueta,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      ),
       validator: (t) => validar(t ?? ''),
     );
   }
@@ -251,10 +305,9 @@ class _VistaCuadricula extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final esquema = Theme.of(context).colorScheme;
-    final proporcion = (zona.anchoM / zona.largoM).clamp(0.25, 4.0);
+    final proporcion = (zona.anchoM / zona.largoM).clamp(0.45, 3.2);
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxHeight: 190),
+      constraints: const BoxConstraints(maxHeight: 132),
       child: AspectRatio(
         aspectRatio: proporcion,
         child: ClipRRect(
@@ -263,9 +316,9 @@ class _VistaCuadricula extends StatelessWidget {
             painter: _PintorCuadricula(
               columnas: zona.columnas,
               filas: zona.filas,
-              relleno: esquema.primaryContainer.withValues(alpha: 0.45),
-              linea: esquema.primary.withValues(alpha: 0.35),
-              borde: esquema.primary,
+              relleno: const Color(0xFF143D22),
+              linea: const Color(0xFFA5D6A7).withValues(alpha: 0.45),
+              borde: const Color(0xFF81C784),
             ),
           ),
         ),
