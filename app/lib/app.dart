@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'pantallas/inicio_pantalla.dart';
 import 'pantallas/onboarding/onboarding_pantalla.dart';
 import 'pantallas/sesion_pantalla.dart';
+import 'pantallas/splash_pantalla.dart';
 import 'servicios/ajustes.dart';
 import 'servicios/cliente_backend.dart';
 import 'servicios/cliente_carro.dart';
@@ -21,6 +22,7 @@ class CarritoApp extends StatefulWidget {
     required this.repositorioSesion,
     this.sesionInicial,
     this.urlBackend,
+    this.mostrarSplash = false,
     this.fabricaCliente,
     this.fabricaBackend,
     this.wifi,
@@ -30,6 +32,7 @@ class CarritoApp extends StatefulWidget {
   final RepositorioSesion repositorioSesion;
   final Sesion? sesionInicial;
   final String? urlBackend;
+  final bool mostrarSplash;
 
   /// Dependencias inyectables para las pruebas.
   final FabricaCliente? fabricaCliente;
@@ -42,6 +45,7 @@ class CarritoApp extends StatefulWidget {
 
 class _CarritoAppState extends State<CarritoApp> {
   late final WifiCarro _wifi = widget.wifi ?? WifiCarroAndroid();
+  late bool _mostrandoSplash = widget.mostrarSplash;
   late bool _mostrarOnboarding = !widget.ajustes.onboardingHecho;
   late Sesion? _sesion = widget.sesionInicial;
   late bool _pedirSesion = _sesion == null && !widget.ajustes.sinCuenta;
@@ -80,6 +84,12 @@ class _CarritoAppState extends State<CarritoApp> {
   }
 
   Widget _pantalla() {
+    if (_mostrandoSplash) {
+      return SplashPantalla(
+        key: const ValueKey('splash'),
+        alTerminar: () => setState(() => _mostrandoSplash = false),
+      );
+    }
     if (_mostrarOnboarding) {
       return OnboardingPantalla(
         ajustes: widget.ajustes,
@@ -121,7 +131,10 @@ class _CarritoAppState extends State<CarritoApp> {
       theme: temaClaro(),
       darkTheme: temaOscuro(),
       themeMode: _tema,
-      home: _pantalla(),
+      home: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 350),
+        child: _pantalla(),
+      ),
     );
   }
 }

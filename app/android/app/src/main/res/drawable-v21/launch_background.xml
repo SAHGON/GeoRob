@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Splash screen de ROMEX (API 21+) -->
+<!-- Splash screen nativo de ROMEX (API 21+) -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@drawable/ic_launcher_background" />
-    <item
-        android:width="140dp"
-        android:height="140dp"
-        android:gravity="center"
-        android:drawable="@drawable/ic_launcher_foreground" />
+    <item>
+        <color android:color="#0D2818" />
+    </item>
+    <item>
+        <bitmap
+            android:gravity="fill"
+            android:src="@drawable/splash_romex" />
+    </item>
 </layer-list>

@@ -19,6 +19,7 @@ Future<void> main() async {
       repositorioSesion: repositorio,
       sesionInicial: sesion,
       urlBackend: urlBackend,
+      mostrarSplash: true,
     ),
   );
 }
