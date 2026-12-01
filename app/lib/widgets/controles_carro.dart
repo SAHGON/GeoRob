@@ -50,7 +50,8 @@ class ControlesCarro extends StatelessWidget {
     final tema = Theme.of(context);
     final esquema = tema.colorScheme;
     final esAuto = modoActual == 'auto';
-    final alerta = obstaculoDetectado || (distanciaCm != null && distanciaCm! < 25);
+    final alerta =
+        obstaculoDetectado || (distanciaCm != null && distanciaCm! < 25);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -63,6 +64,7 @@ class ControlesCarro extends StatelessWidget {
             trayectoriaCm: trayectoriaCm,
             activo: habilitado,
             esSimulado: esSimulado,
+            modoLibre: !esAuto,
           ),
           const SizedBox(height: 12),
         ],
@@ -75,73 +77,22 @@ class ControlesCarro extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Icon(Icons.gamepad_rounded, color: esquema.primary, size: 22),
+                    Icon(
+                      Icons.gamepad_rounded,
+                      color: esquema.primary,
+                      size: 22,
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         'Controles del carro',
-                        style: tema.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                        style: tema.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ],
                 ),
-                if (alerta) ...[
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: esquema.errorContainer,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: esquema.error.withValues(alpha: 0.45)),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.warning_amber_rounded,
-                          color: esquema.onErrorContainer,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            distanciaCm != null
-                                ? '¡Obstáculo cercano (${distanciaCm!.toStringAsFixed(0)} cm)! Detener o esquivar.'
-                                : '¡Obstáculo detectado! Detener o esquivar.',
-                            style: tema.textTheme.bodySmall?.copyWith(
-                              color: esquema.onErrorContainer,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-                if (habilitado && modoActual == 'parado' && !alerta) ...[
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: esquema.primaryContainer.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.lock_open_rounded, size: 16, color: esquema.primary),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Carro en espera. Toca Automático o la cruceta para autorizar movimiento.',
-                            style: tema.textTheme.bodySmall?.copyWith(
-                              color: esquema.onPrimaryContainer,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
                 const SizedBox(height: 12),
                 SegmentedButton<String>(
                   segments: const [
@@ -169,9 +120,13 @@ class ControlesCarro extends StatelessWidget {
                   child: Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: esquema.surfaceContainerHighest.withValues(alpha: 0.55),
+                      color: esquema.surfaceContainerHighest.withValues(
+                        alpha: 0.55,
+                      ),
                       borderRadius: BorderRadius.circular(28),
-                      border: Border.all(color: esquema.outlineVariant.withValues(alpha: 0.6)),
+                      border: Border.all(
+                        color: esquema.outlineVariant.withValues(alpha: 0.6),
+                      ),
                     ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -179,7 +134,7 @@ class ControlesCarro extends StatelessWidget {
                         _BotonDireccion(
                           tooltip: 'Adelante',
                           icono: Icons.keyboard_arrow_up_rounded,
-                          habilitado: habilitado,
+                          habilitado: habilitado && !alerta,
                           alMantener: () => alEnviarComando('adelante'),
                           alSoltar: () => alEnviarComando('parar'),
                         ),
@@ -199,7 +154,9 @@ class ControlesCarro extends StatelessWidget {
                               width: 60,
                               height: 60,
                               child: FilledButton(
-                                onPressed: habilitado ? () => _enviar('parar') : null,
+                                onPressed: habilitado
+                                    ? () => _enviar('parar')
+                                    : null,
                                 style: FilledButton.styleFrom(
                                   padding: EdgeInsets.zero,
                                   backgroundColor: esquema.error,
@@ -210,6 +167,7 @@ class ControlesCarro extends StatelessWidget {
                                 ),
                                 child: const Tooltip(
                                   message: 'Parar',
+                                  triggerMode: TooltipTriggerMode.manual,
                                   child: Icon(Icons.stop_rounded, size: 30),
                                 ),
                               ),
@@ -236,12 +194,78 @@ class ControlesCarro extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  'Mantén presionada una flecha para moverte; suelta para detener.',
-                  style: tema.textTheme.bodySmall?.copyWith(color: esquema.onSurfaceVariant),
-                  textAlign: TextAlign.center,
-                ),
+                // Alertas y estado siempre debajo de la cruceta para que nunca se muevan los botones.
+                const SizedBox(height: 12),
+                if (alerta)
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: esquema.errorContainer,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: esquema.error.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.warning_amber_rounded,
+                          color: esquema.onErrorContainer,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            distanciaCm != null
+                                ? '¡Obstáculo cercano (${distanciaCm!.toStringAsFixed(0)} cm)! Detener o esquivar.'
+                                : '¡Obstáculo detectado! Detener o esquivar.',
+                            style: tema.textTheme.bodySmall?.copyWith(
+                              color: esquema.onErrorContainer,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else if (habilitado && modoActual == 'parado')
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: esquema.primaryContainer.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.lock_open_rounded,
+                          size: 16,
+                          color: esquema.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Carro en espera. Mantén presionada una flecha o toca Automático.',
+                            style: tema.textTheme.bodySmall?.copyWith(
+                              color: esquema.onPrimaryContainer,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  Text(
+                    'Mantén presionada una flecha para moverte; suelta para detener.',
+                    style: tema.textTheme.bodySmall?.copyWith(
+                      color: esquema.onSurfaceVariant,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
               ],
             ),
           ),
@@ -259,6 +283,7 @@ class _MiniMapaCarro extends StatelessWidget {
     required this.trayectoriaCm,
     required this.activo,
     required this.esSimulado,
+    required this.modoLibre,
   });
 
   final ConfigZona zona;
@@ -267,22 +292,78 @@ class _MiniMapaCarro extends StatelessWidget {
   final List<(double x, double y)> trayectoriaCm;
   final bool activo;
   final bool esSimulado;
+  final bool modoLibre;
+
+  /// Calcula los límites visibles en cm. En modo libre se expande dinámicamente
+  /// sin tope de cuadrante para que el carro pueda moverse en cualquier dirección.
+  ({double minX, double maxX, double minY, double maxY}) _limitesVista() {
+    if (!modoLibre) {
+      return (
+        minX: 0,
+        maxX: zona.anchoM * 100,
+        minY: 0,
+        maxY: zona.largoM * 100,
+      );
+    }
+    var minX = -100.0;
+    var maxX = 100.0;
+    var minY = -100.0;
+    var maxY = 100.0;
+    final pts = <(double, double)>[
+      ...trayectoriaCm.length > 40
+          ? trayectoriaCm.sublist(trayectoriaCm.length - 40)
+          : trayectoriaCm,
+      ?posicionCm,
+    ];
+    if (pts.isNotEmpty) {
+      minX = pts.first.$1;
+      maxX = pts.first.$1;
+      minY = pts.first.$2;
+      maxY = pts.first.$2;
+      for (final p in pts) {
+        if (p.$1 < minX) minX = p.$1;
+        if (p.$1 > maxX) maxX = p.$1;
+        if (p.$2 < minY) minY = p.$2;
+        if (p.$2 > maxY) maxY = p.$2;
+      }
+      // Margen cómodo alrededor del recorrido (mínimo 220 cm de amplitud)
+      const margen = 60.0;
+      minX -= margen;
+      maxX += margen;
+      minY -= margen;
+      maxY += margen;
+      if (maxX - minX < 220) {
+        final cx = (minX + maxX) / 2;
+        minX = cx - 110;
+        maxX = cx + 110;
+      }
+      if (maxY - minY < 160) {
+        final cy = (minY + maxY) / 2;
+        minY = cy - 80;
+        maxY = cy + 80;
+      }
+    }
+    return (minX: minX, maxX: maxX, minY: minY, maxY: maxY);
+  }
 
   @override
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
     final esquema = tema.colorScheme;
-    final anchoCm = zona.anchoM * 100;
-    final largoCm = zona.largoM * 100;
-    final proporcion = (zona.anchoM / zona.largoM).clamp(0.7, 2.4);
+    final lim = _limitesVista();
+    final spanX = (lim.maxX - lim.minX).abs().clamp(1.0, double.infinity);
+    final spanY = (lim.maxY - lim.minY).abs().clamp(1.0, double.infinity);
+    final proporcion = modoLibre
+        ? 1.55
+        : (zona.anchoM / zona.largoM).clamp(0.7, 2.4);
 
-    final posNorm = posicionCm != null && anchoCm > 0 && largoCm > 0
+    final posNorm = posicionCm != null
         ? Offset(
-            (posicionCm!.$1 / anchoCm).clamp(0.04, 0.96),
-            (posicionCm!.$2 / largoCm).clamp(0.06, 0.94),
+            ((posicionCm!.$1 - lim.minX) / spanX).clamp(0.06, 0.94),
+            ((posicionCm!.$2 - lim.minY) / spanY).clamp(0.08, 0.92),
           )
         : null;
-    final celdaActual = posicionCm != null
+    final celdaActual = !modoLibre && posicionCm != null
         ? MapaZona.posicionACelda(zona, posicionCm!.$1, posicionCm!.$2)
         : null;
 
@@ -290,6 +371,8 @@ class _MiniMapaCarro extends StatelessWidget {
         ? 'Sin señal'
         : esSimulado
         ? 'Simulado'
+        : modoLibre
+        ? 'Libre'
         : 'En vivo';
     final colorOrigen = !activo
         ? esquema.onSurfaceVariant
@@ -306,17 +389,26 @@ class _MiniMapaCarro extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.my_location_rounded, color: esquema.primary, size: 20),
+                Icon(
+                  Icons.my_location_rounded,
+                  color: esquema.primary,
+                  size: 20,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     'Posición estimada',
-                    style: tema.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                    style: tema.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
                     color: colorOrigen.withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(999),
@@ -346,7 +438,9 @@ class _MiniMapaCarro extends StatelessWidget {
                           end: Alignment.bottomRight,
                           colors: [
                             esquema.primaryContainer.withValues(alpha: 0.35),
-                            esquema.surfaceContainerHighest.withValues(alpha: 0.7),
+                            esquema.surfaceContainerHighest.withValues(
+                              alpha: 0.7,
+                            ),
                           ],
                         ),
                         border: Border.all(color: esquema.outlineVariant),
@@ -361,21 +455,30 @@ class _MiniMapaCarro extends StatelessWidget {
                               Positioned.fill(
                                 child: CustomPaint(
                                   painter: _PintorRadarControl(
-                                    columnas: zona.columnas,
-                                    filas: zona.filas,
+                                    columnas: modoLibre ? 6 : zona.columnas,
+                                    filas: modoLibre ? 4 : zona.filas,
                                     puntosCm: trayectoriaCm,
-                                    anchoCm: anchoCm,
-                                    largoCm: largoCm,
+                                    minX: lim.minX,
+                                    minY: lim.minY,
+                                    spanX: spanX,
+                                    spanY: spanY,
                                     saltoMaxCm:
-                                        math.max(zona.celdaAnchoCm, zona.celdaLargoCm) * 2.2,
-                                    lineaGrid: esquema.outlineVariant.withValues(alpha: 0.55),
-                                    lineaRuta: esquema.primary.withValues(alpha: 0.65),
+                                        math.max(
+                                          zona.celdaAnchoCm,
+                                          zona.celdaLargoCm,
+                                        ) *
+                                        3.0,
+                                    lineaGrid: esquema.outlineVariant
+                                        .withValues(alpha: 0.45),
+                                    lineaRuta: esquema.primary.withValues(
+                                      alpha: 0.7,
+                                    ),
                                   ),
                                 ),
                               ),
                               if (posNorm != null)
                                 AnimatedPositioned(
-                                  duration: const Duration(milliseconds: 380),
+                                  duration: const Duration(milliseconds: 320),
                                   curve: Curves.easeOutCubic,
                                   left: posNorm.dx * w - 18,
                                   top: posNorm.dy * h - 18,
@@ -390,7 +493,9 @@ class _MiniMapaCarro extends StatelessWidget {
                                           height: 34,
                                           decoration: BoxDecoration(
                                             shape: BoxShape.circle,
-                                            color: esquema.primary.withValues(alpha: 0.18),
+                                            color: esquema.primary.withValues(
+                                              alpha: 0.18,
+                                            ),
                                           ),
                                         ),
                                         Container(
@@ -399,10 +504,15 @@ class _MiniMapaCarro extends StatelessWidget {
                                           decoration: BoxDecoration(
                                             color: esquema.primary,
                                             shape: BoxShape.circle,
-                                            border: Border.all(color: esquema.surface, width: 2),
+                                            border: Border.all(
+                                              color: esquema.surface,
+                                              width: 2,
+                                            ),
                                             boxShadow: [
                                               BoxShadow(
-                                                color: Colors.black.withValues(alpha: 0.25),
+                                                color: Colors.black.withValues(
+                                                  alpha: 0.25,
+                                                ),
                                                 blurRadius: 5,
                                                 offset: const Offset(0, 2),
                                               ),
@@ -410,7 +520,9 @@ class _MiniMapaCarro extends StatelessWidget {
                                           ),
                                           child: AnimatedRotation(
                                             turns: rumbo / 360,
-                                            duration: const Duration(milliseconds: 280),
+                                            duration: const Duration(
+                                              milliseconds: 240,
+                                            ),
                                             curve: Curves.easeOutCubic,
                                             child: Icon(
                                               Icons.navigation_rounded,
@@ -443,9 +555,11 @@ class _MiniMapaCarro extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              posicionCm != null && celdaActual != null
-                  ? 'Celda (${celdaActual.$1 + 1}, ${celdaActual.$2 + 1}) · '
-                      'X: ${posicionCm!.$1.round()} cm · Y: ${posicionCm!.$2.round()} cm · $rumbo°'
+              posicionCm != null
+                  ? (celdaActual != null
+                        ? 'Celda (${celdaActual.$1 + 1}, ${celdaActual.$2 + 1}) · '
+                              'X: ${posicionCm!.$1.round()} cm · Y: ${posicionCm!.$2.round()} cm · $rumbo°'
+                        : 'Movimiento libre · X: ${posicionCm!.$1.round()} cm · Y: ${posicionCm!.$2.round()} cm · $rumbo°')
                   : 'Zona ${zona.anchoM.toStringAsFixed(0)} × ${zona.largoM.toStringAsFixed(0)} m (${zona.columnas}×${zona.filas})',
               style: tema.textTheme.bodySmall?.copyWith(
                 color: esquema.onSurfaceVariant,
@@ -465,8 +579,10 @@ class _PintorRadarControl extends CustomPainter {
     required this.columnas,
     required this.filas,
     required this.puntosCm,
-    required this.anchoCm,
-    required this.largoCm,
+    required this.minX,
+    required this.minY,
+    required this.spanX,
+    required this.spanY,
     required this.saltoMaxCm,
     required this.lineaGrid,
     required this.lineaRuta,
@@ -475,8 +591,10 @@ class _PintorRadarControl extends CustomPainter {
   final int columnas;
   final int filas;
   final List<(double x, double y)> puntosCm;
-  final double anchoCm;
-  final double largoCm;
+  final double minX;
+  final double minY;
+  final double spanX;
+  final double spanY;
   final double saltoMaxCm;
   final Color lineaGrid;
   final Color lineaRuta;
@@ -496,7 +614,7 @@ class _PintorRadarControl extends CustomPainter {
       canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
     }
 
-    if (puntosCm.length < 2 || anchoCm <= 0 || largoCm <= 0) return;
+    if (puntosCm.length < 2 || spanX <= 0 || spanY <= 0) return;
 
     final limpios = <(double x, double y)>[];
     for (final p in puntosCm) {
@@ -511,14 +629,14 @@ class _PintorRadarControl extends CustomPainter {
     }
     if (limpios.length < 2) return;
 
-    const maxRecientes = 20;
+    const maxRecientes = 30;
     final recientes = limpios.length > maxRecientes
         ? limpios.sublist(limpios.length - maxRecientes)
         : limpios;
 
     Offset aPantalla((double x, double y) p) => Offset(
-      (p.$1 / anchoCm).clamp(0.04, 0.96) * size.width,
-      (p.$2 / largoCm).clamp(0.06, 0.94) * size.height,
+      ((p.$1 - minX) / spanX).clamp(0.06, 0.94) * size.width,
+      ((p.$2 - minY) / spanY).clamp(0.08, 0.92) * size.height,
     );
 
     final path = Path();
@@ -531,7 +649,9 @@ class _PintorRadarControl extends CustomPainter {
       } else {
         final prev = recientes[i - 1];
         final cur = recientes[i];
-        final d = math.sqrt(math.pow(cur.$1 - prev.$1, 2) + math.pow(cur.$2 - prev.$2, 2));
+        final d = math.sqrt(
+          math.pow(cur.$1 - prev.$1, 2) + math.pow(cur.$2 - prev.$2, 2),
+        );
         if (d > saltoMaxCm) {
           path.moveTo(pt.dx, pt.dy);
         } else {
@@ -557,6 +677,10 @@ class _PintorRadarControl extends CustomPainter {
   bool shouldRepaint(_PintorRadarControl old) =>
       old.columnas != columnas ||
       old.filas != filas ||
+      old.minX != minX ||
+      old.minY != minY ||
+      old.spanX != spanX ||
+      old.spanY != spanY ||
       old.puntosCm.length != puntosCm.length ||
       (puntosCm.isNotEmpty &&
           old.puntosCm.isNotEmpty &&
@@ -609,6 +733,19 @@ class _BotonDireccionState extends State<_BotonDireccion> {
   }
 
   @override
+  void didUpdateWidget(_BotonDireccion oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Si se deshabilita mientras el usuario lo mantenía presionado (ej. obstáculo detectado),
+    // corta el pulso inmediatamente y envía parar.
+    if (!widget.habilitado && _presionado) {
+      _pulso?.cancel();
+      _pulso = null;
+      _presionado = false;
+      widget.alSoltar();
+    }
+  }
+
+  @override
   void dispose() {
     _pulso?.cancel();
     super.dispose();
@@ -634,6 +771,7 @@ class _BotonDireccionState extends State<_BotonDireccion> {
       onPointerCancel: (_) => _detener(),
       child: Tooltip(
         message: widget.tooltip,
+        triggerMode: TooltipTriggerMode.manual,
         child: AnimatedScale(
           scale: _presionado ? 0.93 : 1.0,
           duration: const Duration(milliseconds: 90),

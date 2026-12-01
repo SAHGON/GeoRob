@@ -397,16 +397,16 @@ class _InicioPantallaState extends State<InicioPantalla> {
 
     switch (cmd) {
       case 'adelante':
-        y = (y - pasoLibreCm).clamp(0, z.largoM * 100 - 1);
+        y -= pasoLibreCm;
         rumbo = 0;
       case 'atras':
-        y = (y + pasoLibreCm).clamp(0, z.largoM * 100 - 1);
+        y += pasoLibreCm;
         rumbo = 180;
       case 'izq':
-        x = (x - pasoLibreCm).clamp(0, z.anchoM * 100 - 1);
+        x -= pasoLibreCm;
         rumbo = 270;
       case 'der':
-        x = (x + pasoLibreCm).clamp(0, z.anchoM * 100 - 1);
+        x += pasoLibreCm;
         rumbo = 90;
       case 'parar':
         break;

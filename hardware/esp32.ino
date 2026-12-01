@@ -488,11 +488,13 @@ void rutaCmd() {
 
   if (modo == MODO_AUTO)
     modo = MODO_MANUAL; // cualquier orden manual toma el control
-  if (m == M_ADELANTE && movActual != M_ADELANTE) {
-    reiniciarVotos();
-    medirSonar();
-    if (ultimaDist < DIST_STOP)
+  if (m == M_ADELANTE) {
+    if (millis() - tSonar >= SONAR_MS)
+      medirSonar();
+    if (hayObstaculo() || ultimaDist < DIST_STOP) {
+      aplicarMov(M_PARADO);
       return enviarError(409, "obstaculo delante");
+    }
   }
   aplicarMov(m);
   enviarJson(200, String("{\"ok\":true,\"modo\":\"") + nombreModo() + "\"}");
