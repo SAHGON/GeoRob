@@ -289,9 +289,155 @@ void main() {
     expect(wifi.conectadoA, (ssidCarro, claveCarro));
     expect(find.text('192.168.4.1'), findsOneWidget);
   });
+
+  testWidgets('si el teléfono ya está en el AP del carro, conecta solo y habilita Control', (
+    t,
+  ) async {
+    final comandos = <String>[];
+    final wifi = _WifiMockPerfil(redConectada: ssidCarro);
+    ClienteCarro mock(String ip) => ClienteCarro(
+      ip: ip,
+      cliente: MockClient((req) async {
+        if (req.url.path == '/state') {
+          return http.Response(
+            jsonEncode({
+              'ts': 1000,
+              'boot_id': 'b-auto',
+              'modo': 'parado',
+              'pos': {'x': 0, 'y': 0},
+              'rumbo': 0,
+              'humedad': 60,
+              'temp': 24,
+              'distancia': 80,
+              'obstaculo': false,
+            }),
+            200,
+          );
+        }
+        if (req.url.path == '/readings') return http.Response('[]', 200);
+        if (req.url.path == '/cmd') {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          comandos.add(body['cmd'] as String);
+          return http.Response('{"ok":true}', 200);
+        }
+        return http.Response('{}', 404);
+      }),
+    );
+
+    await abrirHome(t, fabricaCliente: mock, wifi: wifi);
+    expect(find.text('En vivo'), findsOneWidget);
+
+    await tocar(t, find.descendant(of: find.byType(NavigationBar), matching: find.text('Control')));
+    await tocar(t, find.byTooltip('Adelante'));
+    expect(comandos, contains('adelante'));
+
+    await tocar(t, find.byTooltip('Desconectar'));
+    expect(find.text('Sin conexión'), findsOneWidget);
+  });
+
+  testWidgets('activar Automático envía los cuadrantes de la zona al carro antes de /mode', (
+    t,
+  ) async {
+    final secuencia = <String>[];
+    Map<String, dynamic>? zonaEnviada;
+    ClienteCarro mock(String ip) => ClienteCarro(
+      ip: ip,
+      cliente: MockClient((req) async {
+        if (req.url.path == '/state') {
+          return http.Response(
+            jsonEncode({
+              'ts': 1000,
+              'boot_id': 'b-grid',
+              'modo': 'parado',
+              'pos': {'x': 25, 'y': 25},
+              'rumbo': 0,
+              'humedad': 60,
+              'temp': 24,
+              'distancia': 80,
+              'obstaculo': false,
+            }),
+            200,
+          );
+        }
+        if (req.url.path == '/readings') return http.Response('[]', 200);
+        if (req.url.path == '/config') {
+          secuencia.add('config');
+          zonaEnviada = jsonDecode(req.body) as Map<String, dynamic>;
+          return http.Response('{"ok":true}', 200);
+        }
+        if (req.url.path == '/mode') {
+          secuencia.add('mode');
+          return http.Response('{"ok":true,"modo":"auto"}', 200);
+        }
+        return http.Response('{}', 404);
+      }),
+    );
+
+    await abrirHome(t, fabricaCliente: mock);
+    await tocar(t, find.descendant(of: find.byType(NavigationBar), matching: find.text('Control')));
+    await tocar(t, find.text('Automático'));
+
+    expect(zonaEnviada, {'anchoM': 4.0, 'largoM': 3.0, 'columnas': 8, 'filas': 6});
+    expect(secuencia, containsAllInOrder(['config', 'mode']));
+
+    await tocar(t, find.byTooltip('Desconectar'));
+  });
+
+  testWidgets('Control permite trazar ruta tipo patrón y enviarla con POST /route', (t) async {
+    Map<String, dynamic>? rutaEnviada;
+    ClienteCarro mock(String ip) => ClienteCarro(
+      ip: ip,
+      cliente: MockClient((req) async {
+        if (req.url.path == '/state') {
+          return http.Response(
+            jsonEncode({
+              'ts': 1000,
+              'boot_id': 'b-pat',
+              'modo': 'parado',
+              'pos': {'x': 25, 'y': 25},
+              'rumbo': 0,
+              'humedad': 58,
+              'temp': 23,
+              'distancia': 80,
+              'obstaculo': false,
+            }),
+            200,
+          );
+        }
+        if (req.url.path == '/readings') return http.Response('[]', 200);
+        if (req.url.path == '/config') return http.Response('{"ok":true}', 200);
+        if (req.url.path == '/route') {
+          rutaEnviada = jsonDecode(req.body) as Map<String, dynamic>;
+          return http.Response('{"ok":true,"modo":"auto","pasos":48}', 200);
+        }
+        return http.Response('{}', 404);
+      }),
+    );
+
+    await abrirHome(t, fabricaCliente: mock);
+    await tocar(t, find.descendant(of: find.byType(NavigationBar), matching: find.text('Control')));
+    expect(find.text('Ruta por patrón'), findsOneWidget);
+
+    // Llenar patrón con Zigzag e iniciar ruta
+    await tocar(t, find.text('Zigzag'));
+    expect(find.text('48 pasos'), findsOneWidget);
+    await tocar(t, find.text('Iniciar ruta'));
+
+    expect(rutaEnviada, isNotNull);
+    expect(rutaEnviada!['columnas'], 8);
+    expect(rutaEnviada!['filas'], 6);
+    final pasos = rutaEnviada!['ruta'] as List<dynamic>;
+    expect(pasos.first, [0, 0]);
+    expect(pasos[1], [0, 1]);
+
+    await tocar(t, find.byTooltip('Desconectar'));
+  });
 }
 
 class _WifiMockPerfil implements WifiCarro {
+  _WifiMockPerfil({this.redConectada});
+
+  final String? redConectada;
   (String, String)? conectadoA;
 
   @override
@@ -309,7 +455,7 @@ class _WifiMockPerfil implements WifiCarro {
   }
 
   @override
-  Future<String?> redActual() async => null;
+  Future<String?> redActual() async => redConectada;
 
   @override
   Future<void> usarRedDelCarro(bool usar) async {}

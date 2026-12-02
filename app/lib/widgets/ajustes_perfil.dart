@@ -68,6 +68,10 @@ class _DialogoBuscarCarroState extends State<_DialogoBuscarCarro> {
   }
 
   Future<void> _conectarDirectoCarro() async {
+    if (_redActual == ssidCarro) {
+      Navigator.pop(context, Ajustes.ipPorDefecto);
+      return;
+    }
     final w = widget.wifi;
     if (w == null) return;
     setState(() {
@@ -87,6 +91,10 @@ class _DialogoBuscarCarroState extends State<_DialogoBuscarCarro> {
   }
 
   Future<void> _seleccionarRed(RedWifi red) async {
+    if (_redActual == red.ssid && red.esCarro) {
+      Navigator.pop(context, Ajustes.ipPorDefecto);
+      return;
+    }
     final w = widget.wifi;
     if (w == null) return;
     setState(() {

@@ -32,8 +32,17 @@
 // Van aquí arriba porque Arduino genera prototipos de funciones antes del primer uso.
 enum Mov { M_PARADO, M_ADELANTE, M_ATRAS, M_GIRO_DER, M_GIRO_IZQ }; // movimiento actual
 enum Modo { MODO_AUTO, MODO_MANUAL };
-// Fases del modo automático (equivalen al loop() original, sin delay()).
-enum Fase { F_ESPERA, F_AVANZA, F_ESQ_PARA1, F_ESQ_ATRAS, F_ESQ_PARA2, F_ESQ_GIRO, F_ESQ_PARA3, F_REPOSO };
+// Fases del modo automático por ruta de cuadrantes (patrón personalizado o zigzag, sin delay()).
+enum Fase {
+  F_ESPERA,
+  F_MEDIR,       // pausa y lectura DHT11 en el cuadrante actual
+  F_GIRO_PARA,   // pausa corta antes de girar hacia el siguiente cuadrante
+  F_GIRO,        // giro de 90° o 180° hacia el siguiente cuadrante
+  F_AVANZA_PARA, // pausa corta después de girar antes de avanzar
+  F_AVANZA,      // avanza hacia el cuadrante objetivo vigilando el sonar
+  F_ESQ_PARA,    // pausa tras detectar obstáculo
+  F_ESQ_ATRAS    // retroceso corto tras obstáculo
+};
 
 // ---------- PINES (no cambiar) ----------
 const int PINES[4] = {32, 33, 25, 26}; // IN1, IN2, IN3, IN4
@@ -44,10 +53,14 @@ const bool INV_IZQ = true;  // pon true si el lado izquierdo va al revés
 const bool INV_DER = false; // pon true si el lado derecho va al revés
 int VEL = 55;               // velocidad en % (baja de 5 en 5)       — /config "vel"
 float DIST_STOP = 18.0;     // cm para detectar obstáculo             — /config "distStop"
-int TRAMO_MS = 3000;        // cuánto avanza antes de medir           — /config "tramoMs"
-const int RETRO_MS = 500;   // cuánto retrocede al esquivar
-const int GIRO_MS = 600;    // cuánto gira al esquivar (~90°)
-const int REPOSO_MS = 2500; // espera antes de leer el DHT11
+int TRAMO_MS = 3000;        // tiempo de referencia (ms)              — /config "tramoMs"
+float ZONA_ANCHO_M = 4.0;   // ancho de la parcela en m (eje X)       — /config "anchoM"
+float ZONA_LARGO_M = 3.0;   // largo de la parcela en m (eje Y)       — /config "largoM"
+int ZONA_COLS = 8;          // columnas de la cuadrícula              — /config "columnas"
+int ZONA_FILAS = 6;         // filas de la cuadrícula                 — /config "filas"
+const int RETRO_MS = 450;   // cuánto retrocede al detectar obstáculo
+const int GIRO_MS = 600;    // cuánto gira ~90°
+const int REPOSO_MS = 2500; // espera antes de leer el DHT11 tras avanzar
 
 // Nuevos
 const float CM_POR_SEG = 30.0;        // velocidad real del carro a VEL=55 (calibrar)
@@ -109,6 +122,17 @@ float posX = 0, posY = 0;
 float rumboF = 0;
 int rumbo = 0;
 
+float celdaAnchoCm() { return (ZONA_ANCHO_M * 100.0f) / (float)(ZONA_COLS > 0 ? ZONA_COLS : 1); }
+float celdaLargoCm() { return (ZONA_LARGO_M * 100.0f) / (float)(ZONA_FILAS > 0 ? ZONA_FILAS : 1); }
+float cmPorSegActual() {
+  float v = CM_POR_SEG * ((float)VEL / 55.0f);
+  return v < 5.0f ? 5.0f : v;
+}
+unsigned long msParaCm(float cm) {
+  unsigned long ms = (unsigned long)(cm / cmPorSegActual() * 1000.0f);
+  return ms < 250 ? 250 : ms;
+}
+
 void integrarPosicion() {
   unsigned long ahora = millis();
   float dt = (ahora - tInteg) / 1000.0;
@@ -122,7 +146,7 @@ void integrarPosicion() {
   int signo = movActual == M_ADELANTE ? 1 : movActual == M_ATRAS ? -1 : 0;
   if (signo == 0)
     return;
-  float d = signo * CM_POR_SEG * dt;
+  float d = signo * cmPorSegActual() * dt;
   float rad = rumbo * PI / 180.0;
   posX += d * sinf(rad);
   posY += d * cosf(rad);
@@ -219,12 +243,26 @@ void guardarLectura() {
   siguienteId++;
 }
 
-// ---------- MODOS ----------
+// ---------- MODOS Y RUTA POR CUADRANTES ----------
 Modo modo = ARRANCAR_EN_AUTO ? MODO_AUTO : MODO_MANUAL;
 
+const int MAX_RUTA = 128;
+int rutaCol[MAX_RUTA];
+int rutaFila[MAX_RUTA];
+int rutaLen = 0;
+int rutaIdx = 0;
+bool rutaPersonalizada = false;
+
 Fase fase = F_ESPERA;
-unsigned long tFase = 0;  // inicio de la fase actual
-unsigned long tTramo = 0; // inicio del tramo (como t0 en el original)
+unsigned long tFase = 0;            // inicio de la fase actual
+unsigned long duracionAvanceMs = 0; // duración calculada para llegar al siguiente cuadrante
+unsigned long duracionGiroMs = 0;   // duración del giro (90° o 180°)
+unsigned long esperaMedirMs = 400;  // pausa antes de leer el DHT11
+int colActual = 0;
+int filaActual = 0;
+int rumboObjetivo = 0;              // rumbo lógico actual (0=+Y, 90=+X, 180=-Y, 270=-X)
+int rumboSiguiente = 0;
+Mov giroMov = M_GIRO_DER;
 
 void irFase(Fase f, Mov m) {
   fase = f;
@@ -232,10 +270,88 @@ void irFase(Fase f, Mov m) {
   aplicarMov(m);
 }
 
-void iniciarTramo() {
-  tTramo = millis();
+void cargarRutaZigzag() {
+  rutaLen = 0;
+  for (int c = 0; c < ZONA_COLS && rutaLen < MAX_RUTA; c++) {
+    bool baja = (c % 2 == 0);
+    for (int i = 0; i < ZONA_FILAS && rutaLen < MAX_RUTA; i++) {
+      int f = baja ? i : (ZONA_FILAS - 1 - i);
+      rutaCol[rutaLen] = c;
+      rutaFila[rutaLen] = f;
+      rutaLen++;
+    }
+  }
+}
+
+void iniciarRecorridoCuadrantes() {
+  if (!rutaPersonalizada || rutaLen <= 0)
+    cargarRutaZigzag();
+  if (rutaLen <= 0) {
+    modo = MODO_MANUAL;
+    aplicarMov(M_PARADO);
+    return;
+  }
+  rutaIdx = 0;
+  colActual = rutaCol[0];
+  filaActual = rutaFila[0];
+  posX = (colActual + 0.5f) * celdaAnchoCm();
+  posY = (filaActual + 0.5f) * celdaLargoCm();
+  rumboObjetivo = 0;
+  rumboSiguiente = 0;
+  rumboF = 0;
+  rumbo = 0;
+  esperaMedirMs = 400;
   reiniciarVotos();
-  irFase(F_AVANZA, M_ADELANTE);
+  Serial.printf("Ruta auto (%s): %d cuadrantes en %.1fx%.1f m (%dx%d)\n",
+                rutaPersonalizada ? "patrón" : "zigzag", rutaLen,
+                ZONA_ANCHO_M, ZONA_LARGO_M, ZONA_COLS, ZONA_FILAS);
+  irFase(F_MEDIR, M_PARADO);
+}
+
+void siguientePasoRuta() {
+  rutaIdx++;
+  while (rutaIdx < rutaLen && rutaCol[rutaIdx] == colActual && rutaFila[rutaIdx] == filaActual) {
+    rutaIdx++;
+  }
+  if (rutaIdx >= rutaLen) {
+    Serial.println("Ruta por cuadrantes completada");
+    rutaPersonalizada = false;
+    modo = MODO_MANUAL;
+    aplicarMov(M_PARADO);
+    return;
+  }
+  int dc = rutaCol[rutaIdx] - colActual;
+  int df = rutaFila[rutaIdx] - filaActual;
+
+  int nuevoRumbo;
+  float distCm;
+  if (abs(df) >= abs(dc)) {
+    nuevoRumbo = df > 0 ? 0 : 180;
+    distCm = abs(df) * celdaLargoCm();
+  } else {
+    nuevoRumbo = dc > 0 ? 90 : 270;
+    distCm = abs(dc) * celdaAnchoCm();
+  }
+  duracionAvanceMs = msParaCm(distCm);
+  rumboSiguiente = nuevoRumbo;
+
+  int diff = (nuevoRumbo - rumboObjetivo + 360) % 360;
+  if (diff == 0) {
+    reiniciarVotos();
+    irFase(F_AVANZA, M_ADELANTE);
+  } else if (diff == 90) {
+    giroMov = M_GIRO_DER;
+    duracionGiroMs = (unsigned long)GIRO_MS;
+    irFase(F_GIRO_PARA, M_PARADO);
+  } else if (diff == 270) {
+    giroMov = M_GIRO_IZQ;
+    duracionGiroMs = (unsigned long)GIRO_MS;
+    irFase(F_GIRO_PARA, M_PARADO);
+  } else {
+    giroMov = M_GIRO_DER;
+    duracionGiroMs = (unsigned long)GIRO_MS * 2UL;
+    irFase(F_GIRO_PARA, M_PARADO);
+  }
 }
 
 void pasoAuto() {
@@ -243,33 +359,60 @@ void pasoAuto() {
   switch (fase) {
   case F_ESPERA:
     if (millis() >= (unsigned long)INICIO_MS)
-      iniciarTramo();
+      iniciarRecorridoCuadrantes();
     break;
-  case F_AVANZA:
-    if (millis() - tTramo >= (unsigned long)TRAMO_MS) {
-      irFase(F_REPOSO, M_PARADO);
-    } else if (millis() - tSonar >= SONAR_MS) {
-      medirSonar();
-      if (hayObstaculo())
-        irFase(F_ESQ_PARA1, M_PARADO);
-    }
-    break;
-  // esquivar(): parar 300 → atrás RETRO_MS → parar 300 → girar GIRO_MS → parar 300
-  case F_ESQ_PARA1: if (enFase >= 300) irFase(F_ESQ_ATRAS, M_ATRAS); break;
-  case F_ESQ_ATRAS: if (enFase >= (unsigned long)RETRO_MS) irFase(F_ESQ_PARA2, M_PARADO); break;
-  case F_ESQ_PARA2: if (enFase >= 300) irFase(F_ESQ_GIRO, M_GIRO_DER); break;
-  case F_ESQ_GIRO: if (enFase >= (unsigned long)GIRO_MS) irFase(F_ESQ_PARA3, M_PARADO); break;
-  case F_ESQ_PARA3:
-    if (enFase >= 300) {
-      reiniciarVotos();
-      irFase(F_AVANZA, M_ADELANTE); // si el tramo ya terminó, F_AVANZA pasa a reposo
-    }
-    break;
-  case F_REPOSO:
-    if (enFase >= (unsigned long)REPOSO_MS && millis() - tDHT >= DHT_MIN_MS) {
+  case F_MEDIR:
+    if (enFase >= esperaMedirMs && (!dhtLeido || millis() - tDHT >= DHT_MIN_MS)) {
+      posX = (colActual + 0.5f) * celdaAnchoCm();
+      posY = (filaActual + 0.5f) * celdaLargoCm();
+      rumboF = (float)rumboObjetivo;
+      rumbo = rumboObjetivo;
       if (leerDHT())
         guardarLectura();
-      iniciarTramo();
+      siguientePasoRuta();
+    }
+    break;
+  case F_GIRO_PARA:
+    if (enFase >= 250)
+      irFase(F_GIRO, giroMov);
+    break;
+  case F_GIRO:
+    if (enFase >= duracionGiroMs) {
+      rumboObjetivo = rumboSiguiente;
+      rumboF = (float)rumboObjetivo;
+      rumbo = rumboObjetivo;
+      irFase(F_AVANZA_PARA, M_PARADO);
+    }
+    break;
+  case F_AVANZA_PARA:
+    if (enFase >= 250) {
+      reiniciarVotos();
+      irFase(F_AVANZA, M_ADELANTE);
+    }
+    break;
+  case F_AVANZA:
+    if (enFase >= duracionAvanceMs) {
+      colActual = rutaCol[rutaIdx];
+      filaActual = rutaFila[rutaIdx];
+      esperaMedirMs = REPOSO_MS;
+      irFase(F_MEDIR, M_PARADO);
+    } else if (millis() - tSonar >= SONAR_MS) {
+      medirSonar();
+      if (hayObstaculo()) {
+        Serial.println("Obstáculo en ruta: retrocediendo y deteniendo");
+        irFase(F_ESQ_PARA, M_PARADO);
+      }
+    }
+    break;
+  case F_ESQ_PARA:
+    if (enFase >= 250)
+      irFase(F_ESQ_ATRAS, M_ATRAS);
+    break;
+  case F_ESQ_ATRAS:
+    if (enFase >= (unsigned long)RETRO_MS) {
+      rutaPersonalizada = false;
+      modo = MODO_MANUAL;
+      aplicarMov(M_PARADO);
     }
     break;
   }
@@ -298,10 +441,12 @@ void pasoManual() {
 
 void cambiarModo(Modo m) {
   modo = m;
-  if (m == MODO_AUTO)
-    iniciarTramo();
-  else
+  if (m == MODO_AUTO) {
+    iniciarRecorridoCuadrantes();
+  } else {
+    rutaPersonalizada = false;
     aplicarMov(M_PARADO);
+  }
 }
 
 // ---------- RED ----------
@@ -434,7 +579,7 @@ const char *nombreModo() {
 void rutaRaiz() {
   enviarJson(200, String("{\"nombre\":\"CarritoHumedad\",\"boot_id\":\"") + bootId +
                       "\",\"red\":\"" + (enModoAP ? "ap" : "hotspot") + "\",\"ip\":\"" + ipActual +
-                      "\",\"endpoints\":[\"/state\",\"/readings\",\"/cmd\",\"/mode\",\"/config\"]}");
+                      "\",\"endpoints\":[\"/state\",\"/readings\",\"/cmd\",\"/mode\",\"/config\",\"/route\"]}");
 }
 
 void rutaState() {
@@ -526,10 +671,87 @@ void rutaConfig() {
     if (x < 500 || x > 20000) return enviarError(400, "tramoMs debe estar entre 500 y 20000");
     TRAMO_MS = x;
   }
+  if ((v = valorJson(cuerpo, "anchoM")) != "") {
+    float x = v.toFloat();
+    if (x < 0.5 || x > 100) return enviarError(400, "anchoM debe estar entre 0.5 y 100");
+    ZONA_ANCHO_M = x;
+  }
+  if ((v = valorJson(cuerpo, "largoM")) != "") {
+    float x = v.toFloat();
+    if (x < 0.5 || x > 100) return enviarError(400, "largoM debe estar entre 0.5 y 100");
+    ZONA_LARGO_M = x;
+  }
+  if ((v = valorJson(cuerpo, "columnas")) != "") {
+    int x = v.toInt();
+    if (x < 1 || x > 30) return enviarError(400, "columnas debe estar entre 1 y 30");
+    ZONA_COLS = x;
+  }
+  if ((v = valorJson(cuerpo, "filas")) != "") {
+    int x = v.toInt();
+    if (x < 1 || x > 30) return enviarError(400, "filas debe estar entre 1 y 30");
+    ZONA_FILAS = x;
+  }
   // Reaplicar el movimiento actual para que el cambio de velocidad se note ya.
   accionarMotores(movActual);
   enviarJson(200, "{\"vel\":" + String(VEL) + ",\"distStop\":" + String(DIST_STOP, 1) +
-                      ",\"tramoMs\":" + String(TRAMO_MS) + "}");
+                      ",\"tramoMs\":" + String(TRAMO_MS) +
+                      ",\"anchoM\":" + String(ZONA_ANCHO_M, 1) +
+                      ",\"largoM\":" + String(ZONA_LARGO_M, 1) +
+                      ",\"columnas\":" + String(ZONA_COLS) +
+                      ",\"filas\":" + String(ZONA_FILAS) + "}");
+}
+
+// Recibe una ruta dibujada tipo patrón: {"anchoM":4,"largoM":3,"columnas":8,"filas":6,"ruta":[[0,0],[0,1],[1,1]]}
+void rutaPatron() {
+  String cuerpo = server.arg("plain");
+  String v;
+  if ((v = valorJson(cuerpo, "anchoM")) != "") {
+    float x = v.toFloat();
+    if (x >= 0.5 && x <= 100) ZONA_ANCHO_M = x;
+  }
+  if ((v = valorJson(cuerpo, "largoM")) != "") {
+    float x = v.toFloat();
+    if (x >= 0.5 && x <= 100) ZONA_LARGO_M = x;
+  }
+  if ((v = valorJson(cuerpo, "columnas")) != "") {
+    int x = v.toInt();
+    if (x >= 1 && x <= 30) ZONA_COLS = x;
+  }
+  if ((v = valorJson(cuerpo, "filas")) != "") {
+    int x = v.toInt();
+    if (x >= 1 && x <= 30) ZONA_FILAS = x;
+  }
+
+  int idx = cuerpo.indexOf("\"ruta\"");
+  if (idx < 0) return enviarError(400, "falta el campo ruta");
+  idx = cuerpo.indexOf('[', idx);
+  if (idx < 0) return enviarError(400, "ruta invalida");
+
+  int n = 0;
+  int pos = idx + 1;
+  while (pos < (int)cuerpo.length() && n < MAX_RUTA) {
+    int abre = cuerpo.indexOf('[', pos);
+    int cierraFin = cuerpo.indexOf(']', pos);
+    if (abre < 0 || (cierraFin >= 0 && cierraFin < abre)) break;
+    int coma = cuerpo.indexOf(',', abre + 1);
+    int cierra = cuerpo.indexOf(']', abre + 1);
+    if (coma < 0 || cierra < 0 || coma > cierra) break;
+    int col = cuerpo.substring(abre + 1, coma).toInt();
+    int fila = cuerpo.substring(coma + 1, cierra).toInt();
+    if (col >= 0 && col < ZONA_COLS && fila >= 0 && fila < ZONA_FILAS) {
+      rutaCol[n] = col;
+      rutaFila[n] = fila;
+      n++;
+    }
+    pos = cierra + 1;
+  }
+  if (n < 2) return enviarError(400, "la ruta necesita al menos 2 cuadrantes");
+
+  rutaLen = n;
+  rutaPersonalizada = true;
+  modo = MODO_AUTO;
+  iniciarRecorridoCuadrantes();
+  enviarJson(200, "{\"ok\":true,\"modo\":\"auto\",\"pasos\":" + String(rutaLen) + "}");
 }
 
 void rutaNoEncontrada() {
@@ -548,6 +770,7 @@ void iniciarServidor() {
   server.on("/cmd", HTTP_POST, rutaCmd);
   server.on("/mode", HTTP_POST, rutaMode);
   server.on("/config", HTTP_POST, rutaConfig);
+  server.on("/route", HTTP_POST, rutaPatron);
   server.onNotFound(rutaNoEncontrada);
   server.begin();
   Serial.println("Servidor HTTP listo en el puerto 80");

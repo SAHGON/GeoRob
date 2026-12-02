@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import '../../servicios/ajustes.dart';
 import '../../servicios/cliente_carro.dart';
 import '../../widgets/controles_carro.dart';
+import '../../widgets/patron_ruta_zona.dart';
 import 'telemetria_actual.dart';
 
-/// Pestaña 3 (Control): telemetría, mini-mapa radar en vivo y cruceta de manejo.
+/// Pestaña 3 (Control): telemetría, mini-mapa radar en vivo, cruceta de manejo
+/// y selector de ruta por patrón sobre los cuadrantes.
 class PestanaControl extends StatelessWidget {
   const PestanaControl({
     super.key,
@@ -17,6 +19,7 @@ class PestanaControl extends StatelessWidget {
     required this.trayectoriaCm,
     required this.alCambiarModo,
     required this.alEnviarComando,
+    required this.alIniciarRuta,
   });
 
   final bool activo;
@@ -27,6 +30,7 @@ class PestanaControl extends StatelessWidget {
   final List<(double x, double y)> trayectoriaCm;
   final ValueChanged<String> alCambiarModo;
   final ValueChanged<String> alEnviarComando;
+  final ValueChanged<List<(int col, int fila)>> alIniciarRuta;
 
   @override
   Widget build(BuildContext context) {
@@ -50,6 +54,13 @@ class PestanaControl extends StatelessWidget {
             esSimulado: esSimulado,
             alCambiarModo: alCambiarModo,
             alEnviarComando: alEnviarComando,
+          ),
+          const SizedBox(height: 12),
+          PatronRutaZona(
+            zona: zona,
+            ejecutando: estado?.modo == 'auto',
+            alIniciarRuta: alIniciarRuta,
+            alDetener: () => alEnviarComando('parar'),
           ),
         ],
       ),

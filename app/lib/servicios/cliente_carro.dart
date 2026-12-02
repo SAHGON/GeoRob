@@ -207,12 +207,44 @@ class ClienteCarro {
   /// Cambia el modo del carro: `auto` o `manual`.
   Future<void> cambiarModo(String modo) => _post('/mode', {'modo': modo});
 
-  /// Actualiza velocidad (% PWM), distancia de parada (cm) y tiempo por tramo (ms).
+  /// Envía una ruta personalizada de cuadrantes (`POST /route`) e inicia el recorrido.
+  Future<void> enviarRuta({
+    required double anchoM,
+    required double largoM,
+    required int columnas,
+    required int filas,
+    required List<(int col, int fila)> ruta,
+  }) => _post('/route', {
+    'anchoM': anchoM,
+    'largoM': largoM,
+    'columnas': columnas,
+    'filas': filas,
+    'ruta': [
+      for (final (c, f) in ruta) [c, f],
+    ],
+  });
+
+  /// Actualiza parámetros del carro (velocidad, parada, tramo y/o cuadrícula de la zona).
   Future<void> configurar({
-    required int vel,
-    required int distStop,
-    required int tramoMs,
-  }) => _post('/config', {'vel': vel, 'distStop': distStop, 'tramoMs': tramoMs});
+    int? vel,
+    int? distStop,
+    int? tramoMs,
+    double? anchoM,
+    double? largoM,
+    int? columnas,
+    int? filas,
+  }) {
+    final cuerpo = <String, Object>{
+      'vel': ?vel,
+      'distStop': ?distStop,
+      'tramoMs': ?tramoMs,
+      'anchoM': ?anchoM,
+      'largoM': ?largoM,
+      'columnas': ?columnas,
+      'filas': ?filas,
+    };
+    return _post('/config', cuerpo);
+  }
 
   Future<void> _post(String ruta, Map<String, Object> cuerpo) async {
     final uri = _uri(ruta);

@@ -56,7 +56,7 @@ class InicioPantalla extends StatefulWidget {
   State<InicioPantalla> createState() => _InicioPantallaState();
 }
 
-class _InicioPantallaState extends State<InicioPantalla> {
+class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObserver {
   int _pestana = 0;
 
   late final RepositorioRecorridos _repoRecorridos = widget.ajustes.crearRepositorioRecorridos();
@@ -69,6 +69,8 @@ class _InicioPantallaState extends State<InicioPantalla> {
   ClienteCarro? _cliente;
   Timer? _sondeo;
   bool _consultando = false;
+  bool _conectando = false;
+  bool _desconectadoManual = false;
 
   bool _conectado = false;
   bool _modoDemo = false;
@@ -91,6 +93,7 @@ class _InicioPantallaState extends State<InicioPantalla> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _recorridos = _repoRecorridos.cargar();
     if (_recorridos.isNotEmpty) {
       _recorridoActivoUuid = _recorridos.first.uuid;
@@ -98,6 +101,26 @@ class _InicioPantallaState extends State<InicioPantalla> {
       if (lecturas.isNotEmpty) {
         _ultimoIdLectura = lecturas.map((e) => e.idLocal).reduce(math.max);
       }
+    }
+    _verificarWifiYConectar();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _desconectadoManual = false;
+      _verificarWifiYConectar();
+    }
+  }
+
+  /// Si el teléfono ya está conectado al AP del carro (`CarritoHumedad`),
+  /// enlaza automáticamente sin obligar a pulsar "Conectar carro".
+  Future<void> _verificarWifiYConectar() async {
+    if (_conectado || _conectando || _modoDemo || _desconectadoManual) return;
+    final red = await widget.wifi?.redActual();
+    if (!mounted || _conectado || _conectando || _modoDemo || _desconectadoManual) return;
+    if (red == ssidCarro) {
+      await _conectarCarro(silencioso: true);
     }
   }
 
@@ -245,6 +268,7 @@ class _InicioPantallaState extends State<InicioPantalla> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _detenerConexion(notificar: false);
     super.dispose();
   }
@@ -253,28 +277,38 @@ class _InicioPantallaState extends State<InicioPantalla> {
       widget.crearCliente?.call(widget.ajustes.ipCarro) ??
       ClienteCarro(ip: widget.ajustes.ipCarro);
 
-  Future<void> _conectarCarro() async {
-    _detenerConexion(notificar: false);
-    setState(() {
-      _modoDemo = false;
-      _errorCarro = null;
-      _ultimoIdLectura = 0;
-      _bootIdActual = null;
-      _celdaSeleccionada = null;
-    });
-    await widget.wifi?.usarRedDelCarro(true);
-    _cliente = _nuevoCliente();
-    await _actualizarDesdeCarro();
-    if (!mounted) return;
-    if (_conectado) {
-      _sondeo = Timer.periodic(
-        const Duration(milliseconds: 1000),
-        (_) => _actualizarDesdeCarro(),
-      );
+  Future<void> _conectarCarro({bool silencioso = false}) async {
+    if (_conectando) return;
+    _conectando = true;
+    _desconectadoManual = false;
+    try {
+      _detenerConexion(notificar: false);
+      if (mounted) {
+        setState(() {
+          _modoDemo = false;
+          _errorCarro = null;
+          _ultimoIdLectura = 0;
+          _bootIdActual = null;
+          _celdaSeleccionada = null;
+        });
+      }
+      await widget.wifi?.usarRedDelCarro(true);
+      _cliente = _nuevoCliente();
+      await _actualizarDesdeCarro(silencioso: silencioso);
+      if (!mounted) return;
+      if (_conectado) {
+        unawaited(_sincronizarZonaConCarro(_cliente!));
+        _sondeo = Timer.periodic(
+          const Duration(milliseconds: 1000),
+          (_) => _actualizarDesdeCarro(),
+        );
+      }
+    } finally {
+      _conectando = false;
     }
   }
 
-  Future<void> _actualizarDesdeCarro() async {
+  Future<void> _actualizarDesdeCarro({bool silencioso = false}) async {
     if (_consultando || _cliente == null) return;
     _consultando = true;
     try {
@@ -298,7 +332,7 @@ class _InicioPantallaState extends State<InicioPantalla> {
     } on ErrorCarro catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorCarro = e.mensaje;
+        if (!silencioso) _errorCarro = e.mensaje;
         if (!_conectado) _detenerConexion(notificar: false);
       });
     } finally {
@@ -306,7 +340,8 @@ class _InicioPantallaState extends State<InicioPantalla> {
     }
   }
 
-  void _detenerConexion({bool notificar = true}) {
+  void _detenerConexion({bool notificar = true, bool manual = false}) {
+    if (manual) _desconectadoManual = true;
     _sondeo?.cancel();
     _sondeo = null;
     _cliente?.cerrar();
@@ -350,6 +385,21 @@ class _InicioPantallaState extends State<InicioPantalla> {
     });
   }
 
+  /// Envía la cuadrícula actual al ESP32 para que el modo automático recorra por cuadrantes.
+  Future<void> _sincronizarZonaConCarro(ClienteCarro c) async {
+    final z = widget.ajustes.zona;
+    try {
+      await c.configurar(
+        anchoM: z.anchoM,
+        largoM: z.largoM,
+        columnas: z.columnas,
+        filas: z.filas,
+      );
+    } on ErrorCarro {
+      // Si el firmware/simulador no implementa zona en /config, no bloqueamos el resto.
+    }
+  }
+
   Future<void> _cambiarModo(String modo) async {
     if (_modoDemo && _estado != null) {
       setState(() {
@@ -368,9 +418,65 @@ class _InicioPantallaState extends State<InicioPantalla> {
       });
       return;
     }
-    if (_cliente == null) return;
+    if (_cliente == null) {
+      await _conectarCarro();
+      if (_cliente == null) return;
+    }
     try {
+      if (modo == 'auto') {
+        await _sincronizarZonaConCarro(_cliente!);
+      }
       await _cliente!.cambiarModo(modo);
+      await _actualizarDesdeCarro();
+    } on ErrorCarro catch (e) {
+      if (mounted) setState(() => _errorCarro = e.mensaje);
+    }
+  }
+
+  Future<void> _iniciarRutaPatron(List<(int col, int fila)> ruta) async {
+    if (ruta.length < 2) return;
+    final z = widget.ajustes.zona;
+    if (_modoDemo) {
+      final nuevas = <LecturaCarro>[];
+      var id = _ultimoIdLectura + 1;
+      var ts = (_estado?.ts ?? 0) + 1000;
+      for (final (col, fila) in ruta) {
+        final x = (col + 0.5) * z.celdaAnchoCm;
+        final y = (fila + 0.5) * z.celdaLargoCm;
+        final (h, t) = _microclimaDemo(z, x, y);
+        nuevas.add(LecturaCarro(id: id++, ts: ts, x: x, y: y, humedad: h, temp: t));
+        ts += 1500;
+      }
+      final ultima = nuevas.last;
+      setState(() {
+        _agregarLecturasAlActivo(nuevas);
+        _estado = EstadoCarro(
+          ts: ultima.ts,
+          bootId: _estado?.bootId ?? 'demo-romex',
+          modo: 'manual',
+          x: ultima.x,
+          y: ultima.y,
+          rumbo: _estado?.rumbo ?? 0,
+          humedad: ultima.humedad,
+          temp: ultima.temp,
+          distancia: 64.0,
+          obstaculo: false,
+        );
+      });
+      return;
+    }
+    if (_cliente == null) {
+      await _conectarCarro();
+      if (_cliente == null) return;
+    }
+    try {
+      await _cliente!.enviarRuta(
+        anchoM: z.anchoM,
+        largoM: z.largoM,
+        columnas: z.columnas,
+        filas: z.filas,
+        ruta: ruta,
+      );
       await _actualizarDesdeCarro();
     } on ErrorCarro catch (e) {
       if (mounted) setState(() => _errorCarro = e.mensaje);
@@ -382,7 +488,10 @@ class _InicioPantallaState extends State<InicioPantalla> {
       _moverDemo(cmd);
       return;
     }
-    if (_cliente == null) return;
+    if (_cliente == null) {
+      await _conectarCarro();
+      if (_cliente == null) return;
+    }
     try {
       await _cliente!.enviarComando(cmd);
       await _actualizarDesdeCarro();
@@ -467,9 +576,15 @@ class _InicioPantallaState extends State<InicioPantalla> {
       ipActual: widget.ajustes.ipCarro,
       wifi: widget.wifi,
     );
-    if (nueva == null || !mounted) return;
+    if (!mounted) return;
+    if (nueva == null) {
+      _desconectadoManual = false;
+      await _verificarWifiYConectar();
+      return;
+    }
     await widget.ajustes.guardarIp(nueva);
-    if (_conectado) _detenerConexion();
+    if (!mounted) return;
+    await _conectarCarro();
     if (mounted) setState(() {});
   }
 
@@ -477,6 +592,9 @@ class _InicioPantallaState extends State<InicioPantalla> {
     final nueva = await mostrarDialogoEditarZona(context, widget.ajustes.zona);
     if (nueva == null || !mounted) return;
     await widget.ajustes.guardarZona(nueva);
+    if (_conectado && _cliente != null) {
+      unawaited(_sincronizarZonaConCarro(_cliente!));
+    }
     if (mounted) setState(() => _celdaSeleccionada = null);
   }
 
@@ -575,7 +693,7 @@ class _InicioPantallaState extends State<InicioPantalla> {
             tooltip: _conectado ? 'Desconectar' : 'Conectar carro',
             icono: _conectado ? Icons.link_off_rounded : Icons.wifi_rounded,
             activo: _conectado,
-            onPressed: _conectado ? _detenerConexion : _conectarCarro,
+            onPressed: _conectado ? () => _detenerConexion(manual: true) : _conectarCarro,
           ),
           const SizedBox(width: 6),
           _BotonAccionBarra(
@@ -626,6 +744,7 @@ class _InicioPantallaState extends State<InicioPantalla> {
             trayectoriaCm: trayectoriaCm,
             alCambiarModo: _cambiarModo,
             alEnviarComando: _enviarComando,
+            alIniciarRuta: _iniciarRutaPatron,
           ),
           PestanaHistorial(
             recorridos: _recorridos,
@@ -670,7 +789,12 @@ class _InicioPantallaState extends State<InicioPantalla> {
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _pestana,
-        onDestinationSelected: (i) => setState(() => _pestana = i),
+        onDestinationSelected: (i) {
+          setState(() => _pestana = i);
+          if (i == 0 || i == 2) {
+            _verificarWifiYConectar();
+          }
+        },
         destinations: [
           const NavigationDestination(
             icon: Icon(Icons.map_outlined),

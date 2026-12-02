@@ -108,12 +108,10 @@ class ControlesCarro extends StatelessWidget {
                     ),
                   ],
                   selected: {esAuto ? 'auto' : 'manual'},
-                  onSelectionChanged: habilitado
-                      ? (s) {
-                          HapticFeedback.selectionClick();
-                          alCambiarModo(s.first);
-                        }
-                      : null,
+                  onSelectionChanged: (s) {
+                    HapticFeedback.selectionClick();
+                    alCambiarModo(s.first);
+                  },
                 ),
                 const SizedBox(height: 18),
                 Center(
@@ -143,7 +141,7 @@ class ControlesCarro extends StatelessWidget {
                         _BotonDireccion(
                           tooltip: 'Adelante',
                           icono: Icons.keyboard_arrow_up_rounded,
-                          habilitado: habilitado && !alerta,
+                          habilitado: !alerta,
                           alMantener: () => alEnviarComando('adelante'),
                           alSoltar: () => alEnviarComando('parar'),
                         ),
@@ -154,7 +152,7 @@ class ControlesCarro extends StatelessWidget {
                             _BotonDireccion(
                               tooltip: 'Izquierda',
                               icono: Icons.keyboard_arrow_left_rounded,
-                              habilitado: habilitado,
+                              habilitado: true,
                               alMantener: () => alEnviarComando('izq'),
                               alSoltar: () => alEnviarComando('parar'),
                             ),
@@ -163,9 +161,7 @@ class ControlesCarro extends StatelessWidget {
                               width: 60,
                               height: 60,
                               child: FilledButton(
-                                onPressed: habilitado
-                                    ? () => _enviar('parar')
-                                    : null,
+                                onPressed: () => _enviar('parar'),
                                 style: FilledButton.styleFrom(
                                   padding: EdgeInsets.zero,
                                   backgroundColor: esquema.error,
@@ -185,7 +181,7 @@ class ControlesCarro extends StatelessWidget {
                             _BotonDireccion(
                               tooltip: 'Derecha',
                               icono: Icons.keyboard_arrow_right_rounded,
-                              habilitado: habilitado,
+                              habilitado: true,
                               alMantener: () => alEnviarComando('der'),
                               alSoltar: () => alEnviarComando('parar'),
                             ),
@@ -195,7 +191,7 @@ class ControlesCarro extends StatelessWidget {
                         _BotonDireccion(
                           tooltip: 'Atrás',
                           icono: Icons.keyboard_arrow_down_rounded,
-                          habilitado: habilitado,
+                          habilitado: true,
                           alMantener: () => alEnviarComando('atras'),
                           alSoltar: () => alEnviarComando('parar'),
                         ),
@@ -366,26 +362,21 @@ class _MiniMapaCarro extends StatelessWidget {
         ? 1.55
         : (zona.anchoM / zona.largoM).clamp(0.7, 2.4);
 
-    final posNorm = posicionCm != null
-        ? Offset(
-            ((posicionCm!.$1 - lim.minX) / spanX).clamp(0.06, 0.94),
-            ((posicionCm!.$2 - lim.minY) / spanY).clamp(0.08, 0.92),
-          )
-        : null;
+    final posEfectiva = posicionCm ?? const (0.0, 0.0);
+    final posNorm = Offset(
+      ((posEfectiva.$1 - lim.minX) / spanX).clamp(0.06, 0.94),
+      ((posEfectiva.$2 - lim.minY) / spanY).clamp(0.08, 0.92),
+    );
     final celdaActual = !modoLibre && posicionCm != null
         ? MapaZona.posicionACelda(zona, posicionCm!.$1, posicionCm!.$2)
         : null;
 
-    final etiquetaOrigen = !activo
-        ? 'Sin señal'
-        : esSimulado
+    final etiquetaOrigen = esSimulado
         ? 'Simulado'
-        : modoLibre
-        ? 'Libre'
-        : 'En vivo';
-    final colorOrigen = !activo
-        ? esquema.onSurfaceVariant
-        : esSimulado
+        : !modoLibre
+        ? 'Automático'
+        : 'Manual';
+    final colorOrigen = esSimulado
         ? esquema.tertiary
         : const Color(0xFF2E7D32);
 
@@ -479,72 +470,62 @@ class _MiniMapaCarro extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                              if (posNorm != null)
-                                AnimatedPositioned(
-                                  duration: const Duration(milliseconds: 320),
-                                  curve: Curves.easeOutCubic,
-                                  left: posNorm.dx * w - 18,
-                                  top: posNorm.dy * h - 18,
-                                  child: SizedBox(
-                                    width: 36,
-                                    height: 36,
-                                    child: Stack(
-                                      alignment: Alignment.center,
-                                      children: [
-                                        Container(
-                                          width: 34,
-                                          height: 34,
-                                          decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
-                                            color: const Color(0xFFA5D6A7).withValues(alpha: 0.24),
-                                          ),
+                              AnimatedPositioned(
+                                duration: const Duration(milliseconds: 320),
+                                curve: Curves.easeOutCubic,
+                                left: posNorm.dx * w - 18,
+                                top: posNorm.dy * h - 18,
+                                child: SizedBox(
+                                  width: 36,
+                                  height: 36,
+                                  child: Stack(
+                                    alignment: Alignment.center,
+                                    children: [
+                                      Container(
+                                        width: 34,
+                                        height: 34,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: const Color(0xFFA5D6A7).withValues(alpha: 0.24),
                                         ),
-                                        Container(
-                                          width: 24,
-                                          height: 24,
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFFA5D6A7),
-                                            shape: BoxShape.circle,
-                                            border: Border.all(
-                                              color: Colors.white,
-                                              width: 2,
-                                            ),
-                                            boxShadow: [
-                                              BoxShadow(
-                                                color: Colors.black.withValues(
-                                                  alpha: 0.35,
-                                                ),
-                                                blurRadius: 5,
-                                                offset: const Offset(0, 2),
+                                      ),
+                                      Container(
+                                        width: 24,
+                                        height: 24,
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFA5D6A7),
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: Colors.white,
+                                            width: 2,
+                                          ),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: Colors.black.withValues(
+                                                alpha: 0.35,
                                               ),
-                                            ],
+                                              blurRadius: 5,
+                                              offset: const Offset(0, 2),
+                                            ),
+                                          ],
+                                        ),
+                                        child: AnimatedRotation(
+                                          turns: rumbo / 360,
+                                          duration: const Duration(
+                                            milliseconds: 240,
                                           ),
-                                          child: AnimatedRotation(
-                                            turns: rumbo / 360,
-                                            duration: const Duration(
-                                              milliseconds: 240,
-                                            ),
-                                            curve: Curves.easeOutCubic,
-                                            child: const Icon(
-                                              Icons.navigation_rounded,
-                                              size: 13,
-                                              color: Color(0xFF0D2818),
-                                            ),
+                                          curve: Curves.easeOutCubic,
+                                          child: const Icon(
+                                            Icons.navigation_rounded,
+                                            size: 13,
+                                            color: Color(0xFF0D2818),
                                           ),
                                         ),
-                                      ],
-                                    ),
-                                  ),
-                                )
-                              else
-                                Center(
-                                  child: Text(
-                                    'Conecta el carro o activa Demo',
-                                    style: tema.textTheme.bodySmall?.copyWith(
-                                      color: esquema.onSurfaceVariant,
-                                    ),
+                                      ),
+                                    ],
                                   ),
                                 ),
+                              ),
                             ],
                           );
                         },
