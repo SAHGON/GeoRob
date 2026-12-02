@@ -36,7 +36,8 @@ class CameraFeedCard extends StatelessWidget {
                   top: 10,
                   left: 10,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                     decoration: BoxDecoration(
                       color: Colors.black.withValues(alpha: 0.65),
                       borderRadius: BorderRadius.circular(20),
@@ -47,7 +48,8 @@ class CameraFeedCard extends StatelessWidget {
                         Icon(
                           Icons.videocam,
                           size: 16,
-                          color: bytes != null ? Colors.greenAccent : Colors.grey,
+                          color:
+                              bytes != null ? Colors.greenAccent : Colors.grey,
                         ),
                         const SizedBox(width: 6),
                         Text(
@@ -67,9 +69,10 @@ class CameraFeedCard extends StatelessWidget {
                     top: 10,
                     right: 10,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 9, vertical: 5),
                       decoration: BoxDecoration(
-                        color: Colors.black.withOpacity(0.65),
+                        color: Colors.black.withValues(alpha: 0.65),
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
@@ -88,7 +91,8 @@ class CameraFeedCard extends StatelessWidget {
                     left: 10,
                     right: 10,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 7),
                       decoration: BoxDecoration(
                         color: alertaProx
                             ? Colors.red.shade900.withValues(alpha: 0.85)
@@ -98,8 +102,12 @@ class CameraFeedCard extends StatelessWidget {
                       child: Row(
                         children: [
                           Icon(
-                            alertaProx ? Icons.warning_amber_rounded : Icons.radar,
-                            color: alertaProx ? Colors.amberAccent : Colors.lightGreenAccent,
+                            alertaProx
+                                ? Icons.warning_amber_rounded
+                                : Icons.radar,
+                            color: alertaProx
+                                ? Colors.amberAccent
+                                : Colors.lightGreenAccent,
                             size: 18,
                           ),
                           const SizedBox(width: 8),
